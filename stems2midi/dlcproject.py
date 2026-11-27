@@ -279,15 +279,52 @@ def write(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     proj = build(folder, charter=charter, meta=meta, audio=audio, tone=tone)
     path = folder / project_name(proj["ArtistName"]["Value"], proj["Title"]["Value"])
     old_path = path if path.is_file() else next(iter(sorted(folder.glob("*.rs2dlc"))), None)
+    state_file = folder / STATE_NAME
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    digests = xml_digests(folder, proj)
     if old_path is not None and replace_old:
         try:
             old = json.loads(old_path.read_text(encoding="utf-8-sig"))
             proj = merge(old, proj)
             path = old_path
+            # the arrangements changed since the last project → a new package version
+            if state.get("xml") and state["xml"] != digests:
+                proj["Version"] = next_version(proj.get("Version"))
         except (OSError, ValueError):
             pass
     path.write_text(json.dumps(proj, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        state_file.write_text(json.dumps({"xml": digests, "version": proj.get("Version")}), encoding="utf-8")
+    except OSError:
+        pass
     return path
+
+
+STATE_NAME = ".rs2dlc_state.json"
+
+
+def xml_digests(folder: Path, proj: dict) -> dict:
+    """{arrangement XML file: SHA-1} of the XMLs the project points at."""
+    import hashlib
+    out = {}
+    for a in proj.get("Arrangements") or []:
+        x = Path(str(a["Fields"][0].get("XML") or ""))
+        p = x if x.is_absolute() else Path(folder) / x
+        try:
+            out[x.name] = hashlib.sha1(p.read_bytes()).hexdigest()
+        except OSError:
+            pass
+    return out
+
+
+def next_version(v) -> str:
+    """0.1 → 0.2, 0.9 → 0.10, 1 → 2 (the last number + 1)."""
+    v = str(v or PROJECT_VERSION)
+    m = re.match(r"^(.*?)(\d+)$", v)
+    return f"{m.group(1)}{int(m.group(2)) + 1}" if m else v + ".1"
 
 
 def merge(old: dict, new: dict) -> dict:

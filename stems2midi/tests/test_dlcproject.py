@@ -197,3 +197,22 @@ def test_cli_list_tones(tmp_path, monkeypatch, capsys):
     assert s2m.main(["--list-tones", "phil"]) == 0
     out = capsys.readouterr().out
     assert "[user] Phil Collins - Do you Remember - Queen 2 - Bass" in out and "Korn" not in out
+
+
+def test_version_goes_up_when_the_xml_changes(tmp_path):
+    d = _folder(tmp_path)
+    p = dp.write(d, charter="ALSRC")
+    assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "0.1"
+    dp.write(d, charter="ALSRC")                                         # same XML: same version
+    assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "0.1"
+    (d / "bass_RS2.xml").write_text(XML.format(title="Lugar ao Sol", artist="Delfins", cents=0) + " ",
+                                    encoding="utf-8")
+    dp.write(d, charter="ALSRC")
+    assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "0.2"
+    proj = json.loads(p.read_text(encoding="utf-8"))
+    proj["Version"] = "0.9"                                               # set in DLC Builder
+    p.write_text(json.dumps(proj), encoding="utf-8")
+    (d / "vocals_RS2.xml").write_text("<vocals count='0' />", encoding="utf-8")
+    dp.write(d, charter="ALSRC")
+    assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "0.10"
+    assert dp.next_version("1") == "2" and dp.next_version("1.0") == "1.1"

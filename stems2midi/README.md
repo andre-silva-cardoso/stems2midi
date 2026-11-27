@@ -746,7 +746,9 @@ lead-in): open the project in DLC Builder, add the tones, build. It holds:
   `--list-tones [words]` lists them). It becomes the bass (and 5-string
   Rhythm) arrangement's base tone; tones added in DLC Builder stay.
 * **Version** 0.1 for a new project (the package version DLC Builder puts in
-  the .psarc name; raise it there — re-runs keep it).
+  the .psarc name). A re-run that changes an arrangement XML raises it
+  (0.1 → 0.2 …, also from a version set in DLC Builder); one that changes
+  nothing keeps it (`.rs2dlc_state.json` keeps the XMLs' checksums).
 * **Author** = your charter name (`--charter ALSRC`, or once in
   `stems2midi.ini`: `charter = ALSRC`; without it DLC Builder uses the one in
   its settings) and a **DLC key** made of it + artist + title
