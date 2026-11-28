@@ -379,7 +379,8 @@ def simple_anchors(notes: list[dict]) -> list[dict]:
 def export_xml(payload: dict, *, title: str = "", artist: str = "", album: str = "",
                year: str = "", duration: float | None = None, meter: int = 4,
                bars_per_phrase: int = 8, arrangement: str = "Bass",
-               advance: float = ADVANCE_S, shift: float = 0.0) -> tuple[str, list[str]]:
+               advance: float = ADVANCE_S, shift: float = 0.0,
+               beat_map: list | None = None) -> tuple[str, list[str]]:
     """Return (xml_text, warnings). ``shift`` (seconds) moves everything later,
     e.g. by the silence EOF puts at the start of its guitar.ogg."""
     gp2rs = load_gp2rs()
@@ -403,7 +404,23 @@ def export_xml(payload: dict, *, title: str = "", artist: str = "", album: str =
         warnings.append("No tracked beats in this transcription: constant-tempo beat map at "
                         f"{bpm:g} BPM — check it in EOF.")
     tracked = [t + shift for t in payload.get("beats") or [] if t + shift >= 0]
-    beat_map = make_beat_map(tracked, bpm, notes, duration, meter)
+    if beat_map is None:
+        beat_map = make_beat_map(tracked, bpm, notes, duration, meter)
+    else:                       # another arrangement's bars (all arrangements of a song share them)
+        beat_map = list(beat_map)
+        if notes and beat_map and beat_map[-1][0] < notes[-1]["t"] + notes[-1]["d"]:
+            step = beat_map[-1][0] - beat_map[-2][0] if len(beat_map) > 1 else 60.0 / bpm
+            bar = max(m for _t, m in beat_map)
+            k = sum(1 for _t, m in beat_map[::-1][:meter] if m < 0)      # beats since the last bar line
+            t = beat_map[-1][0]
+            while t < notes[-1]["t"] + notes[-1]["d"] + step:
+                t += step
+                k += 1
+                if k % meter == 0:
+                    bar += 1
+                    beat_map.append((round(t, 6), bar))
+                else:
+                    beat_map.append((round(t, 6), -1))
     song_len = max(duration, beat_map[-1][0])
     parts = make_parts(beat_map, notes, bars_per_phrase)
 
@@ -668,7 +685,8 @@ def render(payload: dict, fallback_name: str = "", **meta) -> tuple[str, list[st
     xml_text, warns = export_xml(payload, title=m["title"], artist=m["artist"],
                                  album=m["album"], year=str(m["year"]), arrangement=arrangement,
                                  **{k: v for k, v in meta.items()
-                                    if k in ("duration", "meter", "bars_per_phrase", "shift") and v is not None})
+                                    if k in ("duration", "meter", "bars_per_phrase", "shift", "beat_map")
+                                    and v is not None})
     parts = meta.get("parts") or payload.get("parts")
     if parts:
         xml_text, w = apply_parts(xml_text, parts, float(meta.get("shift") or 0.0),
@@ -701,6 +719,14 @@ def write_xml(notes_path, out_path=None, **meta) -> tuple[Path, list[str]]:
     five = meta.pop("five_string", None) or payload.get("five_string") or "auto"
     if payload.get("arrangement") and not meta.get("arrangement"):
         meta["arrangement"] = payload["arrangement"]          # e.g. "Lead" (guitar.notes.json)
+    if meta.get("arrangement") == "Lead" and "beat_map" not in meta and (src.parent / "bass.notes.json").is_file():
+        # the bass's bars: Rocksmith expects the same beat grid in every arrangement of a song
+        try:
+            bass = json.loads((src.parent / "bass.notes.json").read_text(encoding="utf-8"))
+            if bass.get("notes"):
+                meta["beat_map"] = beat_map_for(bass, shift=float(meta.get("shift") or 0.0))
+        except (OSError, ValueError):
+            pass
     xml_text, warns = render(payload, fallback_name=src.parent.name, **meta)
     out = Path(out_path) if out_path else src.parent / XML_NAME
     out.write_text(xml_text, encoding="utf-8")

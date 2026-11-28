@@ -305,3 +305,22 @@ def test_lead_from_the_guitar_stem(tmp_path):
     assert len(notes) >= 0.9 * len(melody) and sum(p in melody for p in pitches) >= 0.9 * len(pitches)
     data = json.loads((out / "guitar.notes.json").read_text())
     assert data["arrangement"] == "Lead" and data["tuning"]["offsets"] == [0] * 6
+
+
+def test_lead_uses_the_bass_bars(tmp_path):
+    import rsexport as rx
+    beats = [0.31 + 0.5 * i for i in range(64)]
+    bass = {"bpm": 120.0, "beats": beats, "duration": 33.0, "source": "A - B.mp3",
+            "tuning": {"strings": [28, 33, 38, 43], "offsets": [0, 0, 0, 0]},
+            "notes": [{"t": 0.33 + 0.5 * i, "d": 0.3, "m": 40, "s": 0, "f": 12} for i in range(60)]}
+    lead = {"bpm": 120.0, "beats": beats, "duration": 33.0, "source": "A - B.mp3", "arrangement": "Lead",
+            "tuning": {"strings": [40, 45, 50, 55, 59, 64], "offsets": [0] * 6},
+            "notes": [{"t": 1.07 + 0.75 * i, "d": 0.3, "m": 64, "s": 5, "f": 0} for i in range(42)]}
+    (tmp_path / "bass.notes.json").write_text(json.dumps(bass))
+    (tmp_path / "guitar.notes.json").write_text(json.dumps(lead))
+    bx, _ = rx.write_xml(tmp_path / "bass.notes.json", shift=5.0)
+    lx, _ = rx.write_xml(tmp_path / "guitar.notes.json", tmp_path / "lead_RS2.xml", shift=5.0)
+    eb = lambda p: [(e.get("time"), e.get("measure")) for e in ET.parse(str(p)).getroot().iter("ebeat")]   # noqa: E731
+    b, l_ = eb(bx), eb(lx)
+    assert l_[:len(b)] == b[:len(l_)] and len(l_) >= len(b) - 1
+    assert ET.parse(str(lx)).getroot().findtext("offset") == ET.parse(str(bx)).getroot().findtext("offset")
