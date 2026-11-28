@@ -192,6 +192,11 @@ NOMES DOS FICHEIROS
   acrescentam é ignorado: "Delfins - Bandeira-bass-E minor-130bpm-442hz v2.m4a" → Delfins /
   Bandeira (também na pasta do resultado, "Delfins - Bandeira_stems", e no projeto do DLC
   Builder). "05 - Artista - Álbum - Título.mp3" (CD ripado) → artista, álbum e título.
+• Também: "Artista_Titulo-da-Musica.mp3" (_ entre artista e título, - como espaço) e
+  "Artista_-_Titulo__Official_Video_128k.mp3"; "(Official Video)", "Visual", "Lyrics", "HD",
+  "128k", "(Remastered 2011)" … são ignorados.
+• Se corrigir artista/título/álbum no DLC Builder, ao voltar a correr o stems2midi na pasta
+  essas correções são mantidas no .rs2dlc.
   Para outro nome: --artist "…" --title "…"
 
 PROJETO DO DLC BUILDER, CAPA E LETRA

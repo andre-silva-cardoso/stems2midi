@@ -808,7 +808,9 @@ no numpy, and PyGuitarPro isn't needed for writing.
 * Artist / title come from the file name **"Artist - Title.mp3"** (what stem
   separators add — "-bass-E minor-130bpm-442hz v2", "(Bass)" — is left out,
   also in the result folder's name; "05 - Artist - Album - Title.mp3" gives the
-  album too); set them
+  album too; downloads named "Artist_Song-Title.mp3" — `_` between artist and
+  title, `-` for spaces — or "Artist_-_Song_Title (Official Video) 128k.mp3" are
+  understood too, video words left out); set them
   (and album / year) with `--artist --title --album --year`. They are written
   **without accents** (Canção → Cancao): EOF garbles them ("CanAAo") and
   Rocksmith's font has no accented letters. `--keep-accents` keeps them;

@@ -324,3 +324,17 @@ def test_lead_uses_the_bass_bars(tmp_path):
     b, l_ = eb(bx), eb(lx)
     assert l_[:len(b)] == b[:len(l_)] and len(l_) >= len(b) - 1
     assert ET.parse(str(lx)).getroot().findtext("offset") == ET.parse(str(bx)).getroot().findtext("offset")
+
+
+def test_names_from_downloads_with_underscores_and_dashes():
+    g = lambda n: rx.guess_meta(n)
+    assert g("Plutonio_-_Meu_Deus__Visual_128k.mp3") == {"artist": "Plutonio", "title": "Meu Deus"}
+    assert g("Delfins_Lugar-ao-Sol.mp3") == {"artist": "Delfins", "title": "Lugar ao Sol"}
+    assert g("Delfins_Lugar-ao-Sol-bass-G-minor-110bpm.wav") == {"artist": "Delfins", "title": "Lugar ao Sol"}
+    assert g("Xutos-e-Pontapes_A-Minha-Casinha_(Official-Video).mp3") == \
+        {"artist": "Xutos e Pontapes", "title": "A Minha Casinha"}
+    assert g("Delfins_Bandeira.mp3") == {"artist": "Delfins", "title": "Bandeira"}
+    assert g("Queen - Bohemian Rhapsody (Official Video) [HD].mp3") == {"artist": "Queen", "title": "Bohemian Rhapsody"}
+    assert g("Queen - Bohemian Rhapsody (Remastered 2011).mp3")["title"] == "Bohemian Rhapsody"
+    assert g("The Buggles - Video Killed the Radio Star.mp3")["title"] == "Video Killed the Radio Star"
+    assert g("Jay-Z - 99 Problems.mp3") == {"artist": "Jay-Z", "title": "99 Problems"}

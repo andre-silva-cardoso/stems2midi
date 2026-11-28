@@ -645,10 +645,26 @@ _SEP_TAIL = [
 ]
 
 
+# what video downloads add: "(Official Video)", "[Lyrics]", "Visual", "128k"…
+_VIDEO_WORDS = r"(?:official|oficial|video|v[ií]deo|videoclip|clip|audio|[aá]udio|lyrics?|letra|visuali[sz]er|visual|hd|hq|4k|1080p|720p|remaster(?:ed)?(?:\s+\d{4})?|\d{2,3}\s*kbps|\d{2,3}k)"
+_VIDEO_TAIL = [
+    re.compile(r"\s*[(\[][^()\[\]]*\b" + _VIDEO_WORDS + r"\b[^()\[\]]*[)\]]\s*$", re.I),
+    re.compile(r"\s+" + _VIDEO_WORDS + r"\s*$", re.I),
+]
+
+
 def clean_name(stem: str) -> str:
-    """A song's file name without what stem separators / transcribers add:
-    "Delfins - Bandeira-bass-E minor-130bpm-442hz v2" → "Delfins - Bandeira"."""
+    """A song's file name without what stem separators, transcribers and video
+    downloads add: "Delfins - Bandeira-bass-E minor-130bpm-442hz v2" and
+    "Plutonio_-_Meu_Deus__Visual_128k" → "Delfins - Bandeira", "Plutonio - Meu Deus"."""
     s = str(stem or "").strip()
+    s = re.sub(r"\s*_+-_+\s*|\s+-_+|_+-\s+", " - ", s)          # "Artist_-_Title" (spaces as _)
+    dashes = False
+    if " " not in s and "_" in s and ("-" in s or len(re.findall(r"_+", s)) == 1):
+        # "Artist_Song-Title": _ between artist and title, - for spaces
+        h, _u, t = re.split(r"(_+)", s, maxsplit=1)
+        if h and t:
+            s, dashes = f"{h} - {t}", True
     head, sep, tail = s.partition(" - ")
     if not sep:
         head, tail = "", s
@@ -656,6 +672,16 @@ def clean_name(stem: str) -> str:
         cut = rx.sub("", tail).strip()
         if cut:
             tail = cut
+    if " " not in str(stem).strip() and "_" in str(stem):         # underscores for spaces
+        head, tail = head.replace("_", " "), tail.replace("_", " ")
+    if dashes:
+        head, tail = head.replace("-", " "), tail.replace("-", " ")
+    head, tail = re.sub(r"\s+", " ", head).strip(), re.sub(r"\s+", " ", tail).strip()
+    for _ in range(4):                                             # "Song (Official Video) [HD]"
+        for rx in _VIDEO_TAIL:
+            cut = rx.sub("", tail).strip()
+            if cut:
+                tail = cut
     return f"{head} - {tail}" if sep else tail
 
 

@@ -229,3 +229,14 @@ def test_lead_arrangement_in_the_project(tmp_path):
     bass, lead = proj["Arrangements"]
     assert lead["Fields"][0]["Name"] == 0 and lead["Fields"][0]["RouteMask"] == 1
     assert bass["Fields"][0]["BaseTone"] == "bass_base" and lead["Fields"][0]["BaseTone"] == "lead_base"
+
+
+def test_names_edited_in_dlc_builder_are_kept(tmp_path):
+    d = _folder(tmp_path, title="Plutonio_-_Meu_Deus__Visual_128k", artist="")
+    p = dp.write(d, charter="ALSRC")
+    proj = json.loads(p.read_text(encoding="utf-8"))
+    proj["ArtistName"] = {"Value": "Plutónio", "SortValue": ""}           # fixed by hand in DLC Builder
+    p.write_text(json.dumps(proj), encoding="utf-8")
+    new = json.loads(dp.write(d, charter="ALSRC", meta={"title": "Meu Deus"}).read_text(encoding="utf-8"))
+    assert new["ArtistName"] == {"Value": "Plutónio", "SortValue": "Plutonio"}
+    assert new["Title"]["Value"] == "Meu Deus" and new["Title"]["SortValue"] == "Meu Deus ALSRC"

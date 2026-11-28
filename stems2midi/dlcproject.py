@@ -291,7 +291,12 @@ def write(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     if old_path is not None and replace_old:
         try:
             old = json.loads(old_path.read_text(encoding="utf-8-sig"))
-            proj = merge(old, proj)
+            proj = merge(old, proj, state.get("meta") or {})
+            if not proj["Title"].get("SortValue"):
+                proj["Title"]["SortValue"] = title_sort(proj["Title"].get("Value", ""), charter)
+            for k in ("ArtistName", "AlbumName"):
+                if not proj[k].get("SortValue"):
+                    proj[k]["SortValue"] = sort_value(proj[k].get("Value", ""))
             path = old_path
             # the arrangements changed since the last project → a new package version
             if state.get("xml") and state["xml"] != digests:
@@ -300,7 +305,9 @@ def write(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
             pass
     path.write_text(json.dumps(proj, indent=2, ensure_ascii=False), encoding="utf-8")
     try:
-        state_file.write_text(json.dumps({"xml": digests, "version": proj.get("Version")}), encoding="utf-8")
+        state_file.write_text(json.dumps({
+            "xml": digests, "version": proj.get("Version"),
+            "meta": {k: proj[k].get("Value", "") for k in ("ArtistName", "Title", "AlbumName")}}), encoding="utf-8")
     except OSError:
         pass
     return path
@@ -330,7 +337,7 @@ def next_version(v) -> str:
     return f"{m.group(1)}{int(m.group(2)) + 1}" if m else v + ".1"
 
 
-def merge(old: dict, new: dict) -> dict:
+def merge(old: dict, new: dict, written: dict | None = None) -> dict:
     """Refresh an existing project: metadata, audio and arrangement XMLs from
     ``new``; IDs, tones, preview, volumes, ignored issues and anything the
     user added (other arrangements) from ``old``."""
@@ -338,8 +345,15 @@ def merge(old: dict, new: dict) -> dict:
     # the package version is yours (DLC Builder); only the old default is replaced
     out["Version"] = new["Version"] if str(old.get("Version") or OLD_DEFAULT_VERSION) == OLD_DEFAULT_VERSION \
         else old["Version"]
+    # artist / title / album: an edit made in DLC Builder (differs from what this tool
+    # wrote last time) is kept; otherwise the new names
+    written = written or {}
     for k in ("ArtistName", "Title", "AlbumName"):
-        out[k] = new[k]
+        ov = (old.get(k) or {}).get("Value", "")
+        if k in written and ov and ov != written[k]:
+            out[k] = dict(old[k])
+        else:
+            out[k] = new[k]
     if new.get("Author"):
         out["Author"] = new["Author"]
     if not old.get("DLCKey"):
