@@ -111,6 +111,7 @@ def parse_options(form: dict) -> dict:
         "sustained": str(form.get("sustained", "")).lower() in ("1", "true", "on", "yes"),
         "language": _language(form.get("language")),
         "fetch_meta": str(form.get("fetch_meta", "")).lower() in ("1", "true", "on", "yes"),
+        "lead": str(form.get("lead", "")).lower() in ("1", "true", "on", "yes"),
         "charter": _charter(form.get("charter")),
         "tone": re.sub(r"[^\w .()'&-]+", "", clean_text(form.get("tone"), 120)).strip(),
     }
@@ -269,6 +270,8 @@ def build_command(python: str, input_path: Path, out_dir: Path, opts: dict) -> l
         cmd.append("--sustained")
     if opts.get("fetch_meta"):
         cmd.append("--fetch-meta")
+    if opts.get("lead"):
+        cmd.append("--lead")
     if opts.get("charter"):
         cmd.append(f"--charter={opts['charter']}")
     if opts.get("tone"):

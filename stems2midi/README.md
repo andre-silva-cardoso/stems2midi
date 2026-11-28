@@ -719,6 +719,18 @@ Slap (Ctrl+Shift+S) / Pop (Ctrl+Shift+P); Edit › Selection › Conditional
 deselect (Alt+D) keeps only notes on chosen strings; Beat › Rocksmith › Place
 RS Section (Shift+S) places one section at a time.
 
+## Lead guitar (`--lead`, experimental)
+
+`--lead` (ini `lead = yes`, a checkbox on the plugin screen) also transcribes
+the **guitar stem** one note at a time (pYIN, D2–E6) into **`lead_RS2.xml`**,
+a Rocksmith Lead arrangement in E standard (strings and frets chosen like the
+bass; hammer-ons from notes without their own attack), added to the DLC
+Builder project. It suits solo lines; chords come out as their loudest note.
+Needs a model with a guitar stem (htdemucs_6s, roformer); with
+`--skip-separation` the input is taken as the guitar stem. Plutónio *Meu
+Deus* (BS-RoFormer guitar stem): 474 notes, 85 % on an attack of the stem,
+pitch classes in the song's key. Re-running on the folder rewrites it.
+
 ## The transcription in Guitar Pro (`gpexport.py`)
 
 Every transcription also writes **`bass.gp5`** — the whole song on the XML's

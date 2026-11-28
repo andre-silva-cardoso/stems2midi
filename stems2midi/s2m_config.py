@@ -66,6 +66,7 @@ CLI_KEYS = {
     "fetch_meta": "fetch_meta",
     "gp_export": "gp_export",
     "tone": "tone",
+    "lead": "lead",
 }
 
 

@@ -216,3 +216,16 @@ def test_version_goes_up_when_the_xml_changes(tmp_path):
     dp.write(d, charter="ALSRC")
     assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "0.10"
     assert dp.next_version("1") == "2" and dp.next_version("1.0") == "1.1"
+
+
+def test_lead_arrangement_in_the_project(tmp_path):
+    d = _folder(tmp_path)
+    (d / "lead_RS2.xml").write_text(XML.format(title="Lugar ao Sol", artist="Delfins", cents=0)
+                                    .replace("<arrangement>Bass", "<arrangement>Lead"), encoding="utf-8")
+    db = tmp_path / "user.db"
+    _tone_db(db)
+    proj = json.loads(dp.write(d, charter="ALSRC", tone=dp.tone_entry(dp.find_tone("bass_base", [db])))
+                      .read_text(encoding="utf-8"))
+    bass, lead = proj["Arrangements"]
+    assert lead["Fields"][0]["Name"] == 0 and lead["Fields"][0]["RouteMask"] == 1
+    assert bass["Fields"][0]["BaseTone"] == "bass_base" and lead["Fields"][0]["BaseTone"] == "lead_base"

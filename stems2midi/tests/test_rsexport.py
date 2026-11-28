@@ -270,3 +270,38 @@ def test_names_without_what_stem_separators_add():
     assert rx.guess_meta("05 - Sétima Legião - Auto de Fé - Noutro Lugar.mp3") == \
         {"artist": "Sétima Legião", "album": "Auto de Fé", "title": "Noutro Lugar"}
     assert rx.guess_meta("Band - Song - Live 1986.mp3") == {"artist": "Band", "title": "Song - Live 1986"}
+
+
+def test_lead_from_the_guitar_stem(tmp_path):
+    pytest = __import__("pytest")
+    pytest.importorskip("librosa")
+    sf = pytest.importorskip("soundfile")
+    pytest.importorskip("mido")
+    import stems2midi as s2m
+    sr = 22050
+    beat = 60 / 100
+    melody = [64, 67, 69, 71, 72, 71, 69, 67] * 2                  # E4 G4 A4 B4 C5 …
+    y = np.zeros(int(sr * (1 + len(melody) * beat / 2 + 2)), np.float32)
+    for k, m in enumerate(melody):
+        t = np.arange(int(sr * beat / 2 * 0.9)) / sr
+        f = 440 * 2 ** ((m - 69) / 12)
+        tone = sum(np.sin(2 * np.pi * f * h * t) / h for h in (1, 2, 3)) * np.exp(-t * 4) * 0.3
+        i = int(sr * (1 + k * beat / 2))
+        y[i:i + len(tone)] += tone.astype(np.float32)
+    src = tmp_path / "Band - Solo.wav"
+    sf.write(str(src), y, sr)
+    res = s2m.run_pipeline(src, tmp_path / "out", s2m.Options(skip_separation=True, midi_stems=("guitar",), lead=True,
+                                                              bpm=100, review=False, suggest=False))
+    out = tmp_path / "out"
+    assert res.rsxml.get("guitar") == "lead_RS2.xml" and not (out / "bass_RS2.xml").exists()
+    root = ET.parse(str(out / "lead_RS2.xml")).getroot()
+    assert root.findtext("arrangement") == "Lead"
+    props = root.find("arrangementProperties")
+    assert props.get("pathLead") == "1" and props.get("pathBass") == "0" and props.get("represent") == "1"
+    assert root.find("tuning").get("string5") == "0" and root.find("tonebase") is None
+    notes = root.findall("levels/level/notes/note")
+    base = [40, 45, 50, 55, 59, 64]
+    pitches = [base[int(n.get("string"))] + int(n.get("fret")) for n in notes]
+    assert len(notes) >= 0.9 * len(melody) and sum(p in melody for p in pitches) >= 0.9 * len(pitches)
+    data = json.loads((out / "guitar.notes.json").read_text())
+    assert data["arrangement"] == "Lead" and data["tuning"]["offsets"] == [0] * 6

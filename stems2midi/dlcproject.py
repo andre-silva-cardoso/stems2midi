@@ -238,6 +238,9 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     rhythm = folder / "bass5_rhythm_RS2.xml"
     if rhythm.is_file():
         arrs.append(instrumental(rhythm.name, read_arrangement(rhythm), "rhythm"))
+    lead = folder / "lead_RS2.xml"
+    if lead.is_file():
+        arrs.append(instrumental(lead.name, read_arrangement(lead), "lead"))
     if (folder / "vocals_RS2.xml").is_file():
         arrs.append(vocals("vocals_RS2.xml"))
     if not arrs:
@@ -265,7 +268,7 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     if tone:                       # the base tone of the bass (and 5-string Rhythm) arrangement
         proj["Tones"] = [tone]
         for a in arrs:
-            if a["Case"] == "Instrumental":
+            if a["Case"] == "Instrumental" and a["Fields"][0]["Name"] != NAME_LEAD:   # a bass tone
                 a["Fields"][0]["BaseTone"] = tone["Key"]
     return proj
 
@@ -363,7 +366,7 @@ def merge(old: dict, new: dict) -> dict:
         for k in ("Tuning", "TuningPitch", "BassPicked"):
             if k in f:
                 of[k] = f[k]
-        if new.get("Tones") and a["Case"] == "Instrumental":
+        if new.get("Tones") and a["Case"] == "Instrumental" and f.get("Name") != NAME_LEAD:
             of["BaseTone"] = f["BaseTone"]
         same["Fields"] = [of]
     out["Arrangements"] = arrs

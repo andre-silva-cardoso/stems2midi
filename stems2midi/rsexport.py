@@ -522,13 +522,15 @@ def _finish(xml_text: str, notes: list[dict], parts: list[Part], beat_map, offse
         "sustain": "1" if any(float(e.get("sustain", 0)) > 0 for e in root.iter("note")) else "0",
         "pathLead": "0", "pathRhythm": "0", "pathBass": "1",
     }
-    if arrangement != "Bass":                  # guitar path (5-string bass as Rhythm): a bonus arrangement
+    if arrangement == "Lead":                  # a guitar lead line (from the guitar stem)
+        props.update(pathBass="0", pathLead="1", slapPop="0", fingerPicking="0")
+    elif arrangement != "Bass":                # guitar path (5-string bass as Rhythm): a bonus arrangement
         props.update(pathBass="0", pathRhythm="1" if arrangement == "Rhythm" else "0",
                      pathLead="1" if arrangement == "Lead" else "0", slapPop="0", fingerPicking="1",
                      represent="0", bonusArr="1")
     ap = ET.Element("arrangementProperties", **props)
     root.insert(list(root).index(root.find("albumYear")) + 1, ap)
-    if arrangement != "Bass" and root.find("tonebase") is None and root.find("ebeats") is not None:
+    if arrangement == "Rhythm" and root.find("tonebase") is None and root.find("ebeats") is not None:
         tb = ET.Element("tonebase")             # a bass tone on the guitar path
         tb.text = "bass"
         root.insert(list(root).index(root.find("ebeats")) + 1, tb)
@@ -697,10 +699,12 @@ def write_xml(notes_path, out_path=None, **meta) -> tuple[Path, list[str]]:
         src = src / "bass.notes.json"
     payload = json.loads(src.read_text(encoding="utf-8"))
     five = meta.pop("five_string", None) or payload.get("five_string") or "auto"
+    if payload.get("arrangement") and not meta.get("arrangement"):
+        meta["arrangement"] = payload["arrangement"]          # e.g. "Lead" (guitar.notes.json)
     xml_text, warns = render(payload, fallback_name=src.parent.name, **meta)
     out = Path(out_path) if out_path else src.parent / XML_NAME
     out.write_text(xml_text, encoding="utf-8")
-    if wants_rhythm5(payload, five):
+    if meta.get("arrangement", "Bass") == "Bass" and wants_rhythm5(payload, five):
         try:
             rx_text, _w = render(payload, fallback_name=src.parent.name, **{**meta, "arrangement": "Rhythm"})
             (out.parent / RHYTHM_XML).write_text(rx_text, encoding="utf-8")

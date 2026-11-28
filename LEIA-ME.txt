@@ -179,6 +179,14 @@ GUITAR PRO DA TRANSCRIÇÃO (bass.gp5 e bass.examples.gp5)
   como "bass (new).gp5". As posições são arredondadas a semicolcheias. Para não os escrever:
   --no-gp  (ou "gp_export = no" no stems2midi.ini).
 
+GUITARRA LEAD (experimental):  --lead
+• Só com a opção --lead (ou "lead = yes" no stems2midi.ini, ou a caixa no FeedBack): também
+  transcreve o stem da guitarra, uma nota de cada vez, para lead_RS2.xml (arranjo Lead do
+  Rocksmith, afinação E standard), que entra no projeto do DLC Builder. Serve para solos e
+  linhas de uma nota; acordes saem só com a nota mais forte.
+• Precisa de um modelo com stem de guitarra: htdemucs_6s ou roformer. Com --skip-separation
+  o ficheiro dado é tomado como o stem da guitarra.
+
 NOMES DOS FICHEIROS
 • Artista e título vêm do nome do ficheiro "Artista - Título.mp3". O que os separadores na web
   acrescentam é ignorado: "Delfins - Bandeira-bass-E minor-130bpm-442hz v2.m4a" → Delfins /

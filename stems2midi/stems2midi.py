@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.3.7"
+__version__ = "1.4.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -60,7 +60,9 @@ MODELS = {
     "htdemucs_ft": "4 stems, fine-tuned (best bass/drums/vocals, ~4x slower)",
     "roformer": "6 stems with BS-RoFormer SW (best bass; needs audio-separator, ~0.7 GB model)",
 }
-ROFORMER_MODEL = "BS-Roformer-SW.ckpt"        # audio-separator's name (jarredou's 6-stem BS-RoFormer)
+ROFORMER_MODEL = "BS-Roformer-SW.ckpt"
+GUITAR_STANDARD = (40, 45, 50, 55, 59, 64)      # E2 A2 D3 G3 B3 E4
+LEAD_XML = "lead_RS2.xml"        # audio-separator's name (jarredou's 6-stem BS-RoFormer)
 DEFAULT_MODEL = "htdemucs_6s"
 ALL_STEMS = ("drums", "bass", "other", "vocals", "guitar", "piano")
 
@@ -158,6 +160,7 @@ class Options:
     dlc_project: bool = True                # write a DLC Builder project (.rs2dlc) next to the XML
     fetch_meta: bool = False                # look up album art + lyrics (iTunes / LRCLIB) into the folder
     gp_export: bool = True                  # bass.gp5 (whole song, parts as markers) + bass.examples.gp5
+    lead: bool = False                      # also a Lead arrangement from the guitar stem (one note at a time)
 
 
 @dataclass
@@ -1615,11 +1618,16 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
         share = midi_w / len(midi_targets)
         for i, stem in enumerate(midi_targets):
             engine = pick_engine(stem, opts.engine, has_bp)
+            lead = stem == "guitar" and opts.lead
+            if lead:
+                engine = "pyin"                 # a solo line: one note at a time
             lo, hi = PITCH_RANGES.get(stem, ("C1", "C7"))
             tab_tuning = None
             gp_strings = None          # tuning of a Guitar Pro file whose strings are kept
             sections_info = None       # --sections-from: where each example was placed
             auto_tuning = stem == "bass" and str(opts.tuning or "").strip().lower() == "auto"
+            if lead:
+                tab_tuning = _fretting().Tuning(GUITAR_STANDARD, "E standard (guitar)")
             if stem == "bass" and opts.tuning:
                 tab_tuning = _fretting().parse_tuning("4" if auto_tuning else opts.tuning)
                 # listen down to B0 (or the lowest open string, if lower) so notes
@@ -1765,7 +1773,8 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                           for n in notes],
             }
             if tab_tuning is not None and notes:
-                better, why = _fretting().suggest_tuning([n.pitch for n in notes], tab_tuning)
+                better, why = (_fretting().suggest_tuning([n.pitch for n in notes], tab_tuning)
+                               if stem == "bass" else (None, ""))
                 if auto_tuning:
                     if better:
                         tab_tuning = _fretting().parse_tuning(better)
@@ -1786,7 +1795,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 res.warnings.extend(fret.warnings)
                 res.tuning = list(tab_tuning.strings)
                 slap_counts = None
-                slap_spec = opts.slap
+                slap_spec = opts.slap if stem == "bass" else None
                 if slap_spec and slap_spec.strip().lower() == "auto":
                     sub(0.98, "tab", "Looking for slapped parts…")
                     sd = _sibling("slapdetect")
@@ -1827,7 +1836,10 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     slap_counts = _fretting().apply_slap(fret, _fretting().parse_sections(slap_spec))
                 payload["version"] = 2
                 payload["tuning"] = {"strings": list(tab_tuning.strings), "label": tab_tuning.label(),
-                                     "offsets": tab_tuning.offsets()}
+                                     "offsets": ([a - b for a, b in zip(tab_tuning.strings, GUITAR_STANDARD)]
+                                                 if lead else tab_tuning.offsets())}
+                if lead:
+                    payload["arrangement"] = "Lead"
                 payload["anchors"] = [{"t": round(a.time, 4), "f": a.fret, "w": a.width}
                                       for a in fret.anchors]
                 payload["tab_stats"] = fret.stats()
@@ -1902,7 +1914,9 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             res.notes[stem] = notes_path.name
             if opts.rs_xml and tab_tuning is not None and notes:
                 try:
-                    xml_path, xml_warns = _sibling("rsexport").write_xml(notes_path, shift=opts.rs_shift)
+                    xml_path, xml_warns = _sibling("rsexport").write_xml(
+                        notes_path, out / LEAD_XML if lead else None, shift=opts.rs_shift,
+                        **({"arrangement": "Lead"} if lead else {}))
                     if (out / _sibling("rsexport").RHYTHM_XML).is_file():
                         res.rsxml["bass5_rhythm"] = _sibling("rsexport").RHYTHM_XML
                     if opts.rs_shift:
@@ -1912,7 +1926,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     res.warnings.extend(xml_warns)
                 except Exception as e:  # noqa: BLE001 — never fail the job over the extra file
                     res.warnings.append(f"Rocksmith XML not written: {e}")
-            if opts.gp_export and tab_tuning is not None and notes:
+            if opts.gp_export and tab_tuning is not None and notes and stem == "bass":
                 files, gwarns = write_gp_files(out, payload, opts.rs_shift, opts.meta)
                 res.gp.update(files)
                 res.warnings.extend(gwarns)
@@ -2088,6 +2102,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--keep-accents", action="store_true",
                    help="keep accented letters in the lyrics files and the XML's title/artist/album "
                         "(default: ã → a, ç → c — what EOF, Rocksmith and DLC Builder take)")
+    p.add_argument("--lead", action="store_true",
+                   help="also a Lead arrangement (lead_RS2.xml) from the guitar stem, one note at a time — for "
+                        "solo lines, not chords (models with a guitar stem: htdemucs_6s, roformer)")
     p.add_argument("--charter", default="",
                    help="your charter name for the DLC Builder project (author, DLC key), e.g. ALSRC "
                         "(stems2midi.ini: charter = ALSRC)")
@@ -2354,6 +2371,15 @@ def main(argv: list[str] | None = None) -> int:
         for w in warns:
             print(("" if w.startswith(("Song parts", "Slap/pop in")) else "warning: ") + w)
         print(f"Rocksmith XML: {xml_path}")
+        if (folder / "guitar.notes.json").is_file():
+            try:
+                gpl = json.loads((folder / "guitar.notes.json").read_text(encoding="utf-8"))
+                if gpl.get("arrangement") == "Lead":
+                    lx, _lw = _sibling("rsexport").write_xml(folder / "guitar.notes.json", folder / LEAD_XML,
+                                                            shift=shift, **meta)
+                    print(f"Rocksmith XML (lead): {lx}")
+            except (OSError, ValueError, RuntimeError) as e:
+                print(f"warning: lead XML not written: {e}")
         if _truthy(args.gp_export) and (folder / "bass.notes.json").is_file():
             try:
                 pl = json.loads((folder / "bass.notes.json").read_text(encoding="utf-8"))
@@ -2394,8 +2420,18 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as e:
             build_parser().error(f"--slap: {e}")
     midi = tuple(s for s in args.midi if s != "none")
+    stems_out = tuple(args.stems)
+    if _truthy(args.lead):
+        if args.skip_separation:
+            midi = ("guitar",)                      # the input is the guitar stem
+        elif "guitar" not in midi:
+            midi = midi + ("guitar",)
+        if "guitar" not in stems_out and "all" not in stems_out:
+            stems_out = stems_out + ("guitar",)
+        if args.model in ("htdemucs", "htdemucs_ft"):
+            build_parser().error(f"--lead needs a model with a guitar stem (htdemucs_6s or roformer), not {args.model}")
     opts = Options(
-        model=args.model, device=args.device, stems=args.stems, backing=args.backing,
+        model=args.model, device=args.device, stems=stems_out, backing=args.backing,
         backing_remove=args.backing_remove, midi_stems=midi, engine=args.engine,
         quantize=args.quantize, bpm=args.bpm, fmin=args.fmin, fmax=args.fmax,
         min_note_ms=args.min_note_ms, shifts=max(0, args.shifts),
@@ -2410,7 +2446,7 @@ def main(argv: list[str] | None = None) -> int:
         lyrics_aligner=args.lyrics_aligner, keep_accents=_truthy(args.keep_accents),
         charter=str(args.charter or "").strip(), dlc_project=_truthy(args.dlc_project),
         tone=str(args.tone or "").strip(),
-        fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export),
+        fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
     )
 
     last = {"pct": -1}

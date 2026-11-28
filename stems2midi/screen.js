@@ -240,6 +240,7 @@ async function submit() {
     }
     fd.append('lyrics', $('#s2m-lyrics').value);
     fd.append('fetch_meta', $('#s2m-fetch').checked ? 'true' : 'false');
+    fd.append('lead', $('#s2m-lead').checked ? 'true' : 'false');
     fd.append('charter', $('#s2m-charter').value.trim());
     fd.append('tone', $('#s2m-tone').value.trim());
     fd.append('language', $('#s2m-language').value);
