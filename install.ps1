@@ -43,6 +43,11 @@
   (--model roformer: melhor stem do baixo). O modelo (~0,7 GB) é descarregado
   na primeira utilização. Funciona com -Update (ATUALIZAR.bat -Roformer).
 
+.PARAMETER BeatThis
+  Instala também o Beat This! (batidas e primeiros tempos do compasso, melhor
+  que o librosa em músicas rápidas). O modelo (~80 MB) é descarregado na
+  primeira utilização. Funciona com -Update (ATUALIZAR.bat -BeatThis).
+
 .EXAMPLE
   .\install.ps1
   .\install.ps1 -Update
@@ -62,7 +67,8 @@ param(
     [string]$Url = "",
     [switch]$Local,
     [string]$InstallDir = "",
-    [switch]$Roformer
+    [switch]$Roformer,
+    [switch]$BeatThis
 )
 
 # Native tools (pip, nvidia-smi) write to stderr; with "Stop" Windows
@@ -194,6 +200,16 @@ function Install-Roformer([string]$py) {
         Warn "Não consegui instalar o audio-separator — o resto funciona; --model roformer não estará disponível."
     } else {
         Ok "audio-separator instalado: use --model roformer (ou 'BS-RoFormer' no FeedBack). O modelo (~0,7 GB) é descarregado na 1.ª vez."
+    }
+}
+
+function Install-BeatThis([string]$py) {
+    Info "A instalar o Beat This! (batidas)…"
+    & $py -m pip install beat-this einops soxr rotary-embedding-torch --disable-pip-version-check --quiet
+    if ($LASTEXITCODE -ne 0) {
+        Warn "Não consegui instalar o Beat This! — o resto funciona com o detetor de batidas do librosa."
+    } else {
+        Ok "Beat This! instalado: passa a ser usado para as batidas. O modelo (~80 MB) é descarregado na 1.ª vez."
     }
 }
 
@@ -353,6 +369,7 @@ if ($Update) {
     }
     Ensure-Torchaudio $VPy
     if ($Roformer) { Install-Roformer $VPy }
+    if ($BeatThis) { Install-BeatThis $VPy }
 
     Step "3/4" "Verificação"
     $out = & $VPy $Core --check --json-progress 2>$null
@@ -520,6 +537,7 @@ if ($LASTEXITCODE -ne 0) { Fail "Falhou a instalação das dependências (ver ac
 Ok "Dependências instaladas"
 Ensure-Torchaudio $VPy
 if ($Roformer) { Install-Roformer $VPy }
+if ($BeatThis) { Install-BeatThis $VPy }
 
 # ── 6. Verificação + teste ─────────────────────────────────────────────────
 Step "6/7" "Verificação"

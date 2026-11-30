@@ -200,9 +200,27 @@ def downbeat_phase(grid, notes: list[dict], meter: int = 4) -> int:
     return max(range(meter), key=lambda k: score[k])
 
 
+def downbeat_phase_from(grid, downbeats, meter: int = 4) -> int | None:
+    """Index (mod ``meter``) of the bar's first beat from a beat tracker's
+    downbeats (Beat This!): the phase most of them fall on."""
+    downs = sorted(float(t) for t in (downbeats or []))
+    if len(downs) < 4 or len(grid) < meter:
+        return None
+    per = _median(_diffs(grid))
+    score = [0] * meter
+    for d in downs:
+        i = bisect.bisect_left(grid, d)
+        i = min((j for j in (i - 1, i) if 0 <= j < len(grid)), key=lambda j: abs(grid[j] - d))
+        if abs(grid[i] - d) < per / 4:
+            score[i % meter] += 1
+    best = max(range(meter), key=lambda k: score[k])
+    return best if score[best] >= max(3, 0.5 * sum(score)) else None
+
+
 def make_beat_map(tracked, bpm: float, notes: list[dict], duration: float,
-                  meter: int = 4) -> list[tuple[float, int]]:
-    """[(time, measure_number or -1)] covering 0 … end of the song."""
+                  meter: int = 4, downbeats=None) -> list[tuple[float, int]]:
+    """[(time, measure_number or -1)] covering 0 … end of the song. The bar
+    lines: from ``downbeats`` when a tracker gave them, else from the notes."""
     onsets = sorted(n["t"] for n in notes)
     end = max(duration, max((n["t"] + n["d"] for n in notes), default=0.0))
     tracked = sorted(float(t) for t in (tracked or []))
@@ -214,7 +232,9 @@ def make_beat_map(tracked, bpm: float, notes: list[dict], duration: float,
         grid = [first % per + k * per for k in range(int((max(end, first) + per) / per) + 1)]
     grid = _phase_to_onsets(grid, onsets)
     grid = [t for t in _extend(grid, 0.0, end) if t >= 0]
-    phase = downbeat_phase(grid, notes, meter)
+    phase = downbeat_phase_from(grid, downbeats, meter)
+    if phase is None:
+        phase = downbeat_phase(grid, notes, meter)
     out, bar = [], 0
     for i, t in enumerate(grid):
         if i % meter == phase:
@@ -405,7 +425,8 @@ def export_xml(payload: dict, *, title: str = "", artist: str = "", album: str =
                         f"{bpm:g} BPM — check it in EOF.")
     tracked = [t + shift for t in payload.get("beats") or [] if t + shift >= 0]
     if beat_map is None:
-        beat_map = make_beat_map(tracked, bpm, notes, duration, meter)
+        downs = [t + shift for t in payload.get("downbeats") or [] if t + shift >= 0]
+        beat_map = make_beat_map(tracked, bpm, notes, duration, meter, downbeats=downs)
     else:                       # another arrangement's bars (all arrangements of a song share them)
         beat_map = list(beat_map)
         if notes and beat_map and beat_map[-1][0] < notes[-1]["t"] + notes[-1]["d"]:
@@ -586,8 +607,9 @@ def beat_map_for(payload: dict, meter: int = 4, shift: float = 0.0) -> list[tupl
     notes = sorted(({**n, "t": max(0.0, n["t"] + move)} for n in payload.get("notes") or []),
                    key=lambda n: n["t"])
     tracked = [t + shift for t in payload.get("beats") or [] if t + shift >= 0]
+    downs = [t + shift for t in payload.get("downbeats") or [] if t + shift >= 0]
     return make_beat_map(tracked, float(payload.get("bpm") or 120.0), notes,
-                         float(payload.get("duration") or 0.0) + max(0.0, shift), meter)
+                         float(payload.get("duration") or 0.0) + max(0.0, shift), meter, downbeats=downs)
 
 
 def find_parts(payload: dict, parts: str) -> list[tuple[str, float, float]]:

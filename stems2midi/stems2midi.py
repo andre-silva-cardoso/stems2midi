@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -126,6 +126,8 @@ class Options:
     quantize: int = 0                       # 0 = off, else grid per whole note (8, 16, 32)
     bpm: float | None = None                # override tempo
     beats: list | None = None               # beat times from an earlier run (re-transcribing a result folder)
+    downbeats: list | None = None           # their bars' first beats (Beat This!), from the earlier run
+    beat_tracker: str = "auto"              # auto (Beat This! when installed) | beat_this | librosa
     fmin: str | None = None                 # override pitch range low (note name)
     fmax: str | None = None                 # override pitch range high
     min_note_ms: float = 60.0
@@ -1129,6 +1131,42 @@ def estimate_tempo(y: np.ndarray, sr: int) -> tuple[float, np.ndarray]:
     return round(bpm, 2), beats
 
 
+BEAT_THIS_CKPT = "beat_this-final0.ckpt"
+
+
+def beat_this_available() -> bool:
+    import importlib.util as iu
+    return iu.find_spec("beat_this") is not None
+
+
+def beat_this_checkpoint(repo: str | None = None) -> str:
+    """A local copy of Beat This!'s model (models folder), else "final0"
+    (downloaded to torch's cache on the first use)."""
+    for d in (roformer_dir(repo), Path.home() / ".cache" / "torch" / "hub" / "checkpoints"):
+        for name in (BEAT_THIS_CKPT, "final0.ckpt"):
+            if (d / name).is_file():
+                return str(d / name)
+    return "final0"
+
+
+def estimate_beats_beat_this(y: np.ndarray, sr: int, device: str = "cpu",
+                             repo: str | None = None) -> tuple[float, np.ndarray, np.ndarray]:
+    """(bpm, beat times, downbeat times) with Beat This! (Foscarin, Schlüter &
+    Widmer, ISMIR 2024) — finds the tempo level and the bar's first beat much
+    better than librosa on fast songs."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # rotary-embedding's autocast FutureWarning
+        from beat_this.inference import Audio2Beats
+        tracker = Audio2Beats(checkpoint_path=beat_this_checkpoint(repo),
+                              device=device if device in ("cuda", "cpu") else "cpu", dbn=False)
+        beats, downs = tracker(np.asarray(y, np.float32), sr)
+    beats = np.asarray(beats, float)
+    if beats.size < 8:
+        raise ValueError("too few beats")
+    bpm = round(60.0 / float(np.median(np.diff(beats))), 2)
+    return bpm, beats, np.asarray(downs, float)
+
+
 def quantize_notes(notes: list[Note], beats: np.ndarray, bpm: float, grid: int) -> list[Note]:
     """Snap note boundaries to a beat-synchronous grid. ``grid`` is the
     subdivision per whole note (16 → sixteenths). Following the tracked beats
@@ -1723,16 +1761,35 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     if midi_targets:
         import librosa
         mix_mono = np.sum([a for a in stems_audio.values()], axis=0).mean(axis=0)
+        downbeats, beat_src = None, ""
         if opts.bpm:
             # fixed tempo: constant grid, phase is fitted to the notes later
             bpm, beats = float(opts.bpm), np.array([])
         elif opts.beats:
             # the beats an earlier run found in the full mix (a result folder re-run)
             beats = np.asarray(opts.beats, float)
+            downbeats = np.asarray(opts.downbeats, float) if opts.downbeats else None
+            beat_src = ""
             bpm = float(60.0 / np.median(np.diff(beats))) if len(beats) > 1 else 120.0
         else:
             report(base, "tempo", "Estimating tempo…")
-            bpm, beats = estimate_tempo(librosa.resample(mix_mono, orig_sr=sr, target_sr=22050), 22050)
+            downbeats = None
+            if str(opts.beat_tracker or "auto").lower() in ("auto", "beat_this") and beat_this_available():
+                try:
+                    report(base, "tempo", "Finding the beats (Beat This!)…")
+                    bpm, beats, downbeats = estimate_beats_beat_this(
+                        mix_mono, sr, resolve_device(opts.device), opts.repo)
+                    beat_src = "Beat This!"
+                    res.warnings.append(f"Beats and bar lines from Beat This! ({bpm:g} BPM).")
+                except Exception as e:  # noqa: BLE001 — librosa is always there
+                    res.warnings.append(f"Beat This! not used ({e}); beats from librosa.")
+                    downbeats = None
+            elif str(opts.beat_tracker).lower() == "beat_this":
+                res.warnings.append("Beat This! isn't installed (pip install beat-this, or ATUALIZAR.bat "
+                                    "-BeatThis); beats from librosa.")
+            if downbeats is None:
+                bpm, beats = estimate_tempo(librosa.resample(mix_mono, orig_sr=sr, target_sr=22050), 22050)
+                beat_src = "librosa"
             if opts.skip_separation:
                 res.warnings.append("Tempo was detected from the stem alone and may be off; "
                                     "set the BPM for reliable quantization.")
@@ -1894,6 +1951,9 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 **{k: str(v) for k, v in (opts.meta or {}).items() if v and k in ("artist", "title", "album", "year")},
                 "duration": round(float(mix_mono.shape[-1]) / sr, 3),
                 "beats": [round(float(b), 4) for b in beats],
+                **({"downbeats": [round(float(b), 4) for b in downbeats]} if downbeats is not None
+                   and len(downbeats) else {}),
+                **({"beat_tracker": beat_src} if beat_src else {}),
                 "notes": [{"t": n.start, "d": round(n.duration, 4), "m": n.pitch, "v": n.velocity}
                           for n in notes],
             }
@@ -2258,6 +2318,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="list the tones of DLC Builder's tone collection (words to filter by) and exit")
     p.add_argument("--no-dlc-project", dest="dlc_project", action="store_false",
                    help="don't write the DLC Builder project (Artist_Title.rs2dlc) and song.ogg")
+    p.add_argument("--beats", default="auto", choices=("auto", "beat_this", "librosa"),
+                   help="beat tracker: auto (Beat This! when installed — tempo level and the bar's first "
+                        "beat, much better on fast songs — else librosa), beat_this, librosa")
     p.add_argument("--no-feedpak", dest="feedpak", action="store_false",
                    help="don't write the FeedBack package (Artist - Title.feedpak: arrangements, stems, "
                         "beats, lyrics, cover)")
@@ -2353,6 +2416,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.only and not re.fullmatch(r"[\d:.,\s-]+", args.only):
         build_parser().error("--only: times '2:50-5:15' or bar numbers '40-90'")
     reuse_beats = None
+    reuse_downs = None
     if args.sections_from:
         if args.notes_from:
             build_parser().error("--sections-from and --notes-from: use one of them")
@@ -2401,6 +2465,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Tempo as in the earlier result: {args.bpm:g} BPM")
         if not args.bpm and len(old.get("beats") or []) > 1:
             reuse_beats = list(old["beats"])
+            reuse_downs = list(old.get("downbeats") or []) or None
             print(f"Beats from the earlier result ({len(reuse_beats)}; --bpm to set the tempo instead)")
         args.out = args.out or str(src)
         args.skip_separation = True
@@ -2602,7 +2667,7 @@ def main(argv: list[str] | None = None) -> int:
         audio_format=args.audio_format, skip_separation=args.skip_separation, repo=args.repo,
         tuning=None if str(args.tuning).lower() == "none" else args.tuning, max_fret=args.max_fret,
         slap=args.slap, rs_xml=args.rs_xml, meta=meta, rs_shift=args.shift, parts=args.parts or None,
-        beats=reuse_beats, suggest=not args.no_suggest, notes_track=args.notes_track,
+        beats=reuse_beats, downbeats=reuse_downs, beat_tracker=str(args.beats or "auto"), suggest=not args.no_suggest, notes_track=args.notes_track,
         review=args.review, lyrics=lyrics_text, language=args.language,
         phrase_bars=4 if args.phrase_bars is None else max(0, args.phrase_bars),
         notes_from=args.notes_from, notes_use=args.notes_use, sections_from=args.sections_from, five_string=args.rs_5string or "auto",

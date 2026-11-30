@@ -198,6 +198,24 @@ a row of short identical notes. Note F1 on 13 charted songs: Delfins
 Relax 0.618 → 0.648, the others within ±0.005 (0.30 merged more but cost up to
 0.013 elsewhere). `STEMS2MIDI_REPEAT_MIN_ATTACK=0` turns it off.
 
+## Beats and bar lines (`--beats`, Beat This!)
+
+The beat map of the XML (and the tempo for quantizing) comes from the full mix.
+With **[Beat This!](https://github.com/CPJKU/beat_this)** installed (Foscarin,
+Schlüter & Widmer, ISMIR 2024, MIT; `ATUALIZAR.bat -BeatThis`, or
+`pip install beat-this einops soxr rotary-embedding-torch`) it is used by default
+(`--beats auto`): it also gives the bar's first beat, so the bar lines no longer
+have to be guessed from the bass notes. Its model (~80 MB) is downloaded on the
+first use, or put `beat_this-final0.ckpt` in the models folder
+(`%LOCALAPPDATA%\stems2midi\models`). Without it — or with `--beats librosa` —
+librosa's tracker is used as before.
+
+Against hand charts (beats within 70 ms, local drift allowed): Canção de Engate
+librosa 0.98 / Beat This 0.99 (bar lines 0.97); À minha maneira (159 BPM)
+librosa tracked half time (80.8 BPM, 0.65) — Beat This the chart's tempo (0.995,
+bar lines 0.97); Circo de feras both at half the chart's 206 BPM (0.87 / 0.88).
+Tracking the drums stem instead of the mix didn't help. ~10 s per song on a CPU.
+
 ## Tuning: auto (4-string) and auto5
 
 The bass is tracked down to B0 whatever tuning you pick (pYIN can't go lower:

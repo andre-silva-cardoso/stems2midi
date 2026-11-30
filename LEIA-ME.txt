@@ -201,6 +201,14 @@ NOMES DOS FICHEIROS
   essas correções são mantidas no .rs2dlc.
   Para outro nome: --artist "…" --title "…"
 
+BATIDAS E COMPASSOS (Beat This!)
+• Com o Beat This! instalado (ATUALIZAR.bat -BeatThis), as batidas e o 1.º tempo de cada
+  compasso vêm dele: acerta o andamento em músicas rápidas (À minha maneira: 159 BPM, o
+  librosa dava metade) e as barras de compasso deixam de ser adivinhadas pelas notas.
+  O modelo (~80 MB) é descarregado na 1.ª utilização (ou copie final0.ckpt para
+  %LOCALAPPDATA%\stems2midi\models\beat_this-final0.ckpt).
+• Sem ele, ou com --beats librosa, fica como antes.
+
 PACOTE DO FEEDBACK (.feedpak)
 • Junto do XML sai também "Artista - Título.feedpak", o pacote do próprio FeedBack: copie-o
   para a pasta de músicas do FeedBack (ou, uma vez no stems2midi.ini, feedpak_dir = <pasta>

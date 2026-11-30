@@ -71,6 +71,7 @@ CLI_KEYS = {
     "lead": "lead",
     "feedpak": "feedpak",
     "feedpak_dir": "feedpak_dir",
+    "beats": "beats",
 }
 
 

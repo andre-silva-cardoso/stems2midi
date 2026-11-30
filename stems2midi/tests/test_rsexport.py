@@ -338,3 +338,18 @@ def test_names_from_downloads_with_underscores_and_dashes():
     assert g("Queen - Bohemian Rhapsody (Remastered 2011).mp3")["title"] == "Bohemian Rhapsody"
     assert g("The Buggles - Video Killed the Radio Star.mp3")["title"] == "Video Killed the Radio Star"
     assert g("Jay-Z - 99 Problems.mp3") == {"artist": "Jay-Z", "title": "99 Problems"}
+
+
+def test_bar_lines_from_tracked_downbeats():
+    p = _payload()
+    bm = rx.make_beat_map(p["beats"], p["bpm"], p["notes"], p["duration"])
+    first = next(t for t, m in bm if m == 1)
+    # a tracker saying the bars start one beat later wins over the notes
+    downs = [b for i, b in enumerate(p["beats"]) if i % 4 == 1]
+    bm2 = rx.make_beat_map(p["beats"], p["bpm"], p["notes"], p["duration"], downbeats=downs)
+    first2 = next(t for t, m in bm2 if m == 1)
+    assert abs((first2 - first) % 2.0 - 0.5) < 0.02 or abs(first2 - first - 0.5) < 0.02
+    assert any(abs(t - downs[0]) < 0.02 and m > 0 for t, m in bm2)
+    # too few or scattered downbeats: the notes decide
+    bm3 = rx.make_beat_map(p["beats"], p["bpm"], p["notes"], p["duration"], downbeats=downs[:2])
+    assert bm3 == bm
