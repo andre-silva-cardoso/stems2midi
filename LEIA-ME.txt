@@ -201,6 +201,23 @@ NOMES DOS FICHEIROS
   essas correções são mantidas no .rs2dlc.
   Para outro nome: --artist "…" --title "…"
 
+PACOTE DO FEEDBACK (.feedpak)
+• Junto do XML sai também "Artista - Título.feedpak", o pacote do próprio FeedBack: copie-o
+  para a pasta de músicas do FeedBack (ou, uma vez no stems2midi.ini, feedpak_dir = <pasta>
+  e passa a ser copiado para lá). O FeedBack toca-o com um mixer por stem — sem DLC Builder
+  nem psarc. Leva o baixo (e o lead), os stems separados com o BAIXO DESLIGADO por omissão
+  (com --stems all: bateria, baixo, voz, guitarra, outros; senão baixo + acompanhamento), a
+  mistura original, batidas e secções, a letra (vocals_RS2.xml), a capa e o seu nome.
+• Com tablatura de 5 cordas, o pacote leva um baixo de 5 cordas a sério (B E A D G; o
+  FeedBack tem), em vez da versão de 4 cordas que o Rocksmith precisa.
+• Correr outra vez na pasta refaz o pacote (os stems já codificados são reaproveitados, em
+  .feedpak_cache). Para não o fazer: --no-feedpak   (ou feedpak = no no ini)
+
+ETIQUETAS DO FICHEIRO (ID3)
+• Se o nome do ficheiro não tiver "Artista - Título", o artista e o título vêm das etiquetas
+  do MP3 (ID3; FLAC/OGG também). Álbum e ano vêm das etiquetas quando o nome não os tem.
+• A capa embutida no MP3 é guardada como cover.jpg (antes de procurar na web).
+
 PROJETO DO DLC BUILDER, CAPA E LETRA
 • Junto do bass_RS2.xml sai um projeto do DLC Builder, "Artista_Título.rs2dlc", e o áudio
   para ele (song.ogg; com lead_silence 5: song_lead5s.ogg, com os 5 s de silêncio). Abra o

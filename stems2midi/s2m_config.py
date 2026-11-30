@@ -22,6 +22,8 @@ Example::
     tone = bass_base         ; base tone of the project, from DLC Builder's tone collection
     fetch_meta = yes         ; look up album art + lyrics on the web (iTunes, LRCLIB)
     dlc_project = yes        ; write Artist_Title.rs2dlc + song.ogg next to the XML
+    feedpak = yes            ; write Artist - Title.feedpak (FeedBack's own package, with the stems)
+    feedpak_dir = D:\\FeedBack\\dlc   ; also copy the .feedpak there (FeedBack's songs folder)
 
     [feedback]
     plugins_dir = C:\\Program Files\\feedback\\current\\resources\\slopsmith\\plugins
@@ -67,6 +69,8 @@ CLI_KEYS = {
     "gp_export": "gp_export",
     "tone": "tone",
     "lead": "lead",
+    "feedpak": "feedpak",
+    "feedpak_dir": "feedpak_dir",
 }
 
 

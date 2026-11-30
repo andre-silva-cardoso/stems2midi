@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.4.3"
+__version__ = "1.5.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -161,6 +161,8 @@ class Options:
     fetch_meta: bool = False                # look up album art + lyrics (iTunes / LRCLIB) into the folder
     gp_export: bool = True                  # bass.gp5 (whole song, parts as markers) + bass.examples.gp5
     lead: bool = False                      # also a Lead arrangement from the guitar stem (one note at a time)
+    feedpak: bool = True                    # Artist - Title.feedpak (FeedBack's own song package, stems)
+    feedpak_dir: str = ""                   # also copy the .feedpak there (e.g. FeedBack's songs folder)
 
 
 @dataclass
@@ -182,6 +184,7 @@ class Result:
     suggestions: list = field(default_factory=list)  # [{"option", "value", "why"}] worth a re-run
     rerun: str = ""                                   # the re-run command with them
     project: str = ""                                 # DLC Builder project (.rs2dlc)
+    feedpak: str = ""                                 # FeedBack package (.feedpak)
     gp: dict = field(default_factory=dict)            # "song" / "examples" → Guitar Pro 5 files
     fetched: dict = field(default_factory=dict)       # cover / lyrics files looked up on the web
 
@@ -1322,7 +1325,7 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
     ge = _sibling("gpexport")
     st = _sibling("structure")
     folder = Path(folder)
-    guess = rx.guess_meta(payload.get("source") or folder.name.removesuffix("_stems"))
+    guess = name_meta(payload.get("source") or folder.name.removesuffix("_stems"), folder)
     m = {k: (meta or {}).get(k) or payload.get(k) or guess.get(k) or "" for k in ("artist", "title", "album")}
     files, warns = {}, []
     stamp_file = folder / ".gp_written.json"
@@ -1538,6 +1541,46 @@ def write_dlc_project(folder: str | Path, charter: str = "", meta: dict | None =
     return path.name, warns
 
 
+def write_feedpak(folder: str | Path, meta: dict | None = None, shift: float = 0.0, charter: str = "",
+                  model: str | None = None, copy_to: str = "", mix: np.ndarray | None = None, sr: int = 44100,
+                  source: str | Path | None = None, log=None) -> tuple[str, list[str]]:
+    """``Artist - Title.feedpak`` in ``folder`` (and a copy in ``copy_to``):
+    the arrangements, the stems (bass off), beats/sections, lyrics, cover —
+    for FeedBack itself. (file name, warnings)."""
+    folder = Path(folder)
+    warns = []
+    name = song_audio_name(shift)
+    if not ((folder / name).is_file() and _complete_audio(folder / name, folder, shift)):
+        if mix is not None:
+            name = write_song_audio(folder, mix, sr, shift)
+        else:
+            name, note = song_audio_for(folder, shift, source)
+            if note:
+                warns.append(note)
+    if model is None:
+        try:
+            model = json.loads((folder / "stems2midi.json").read_text(encoding="utf-8")).get("model")
+        except (OSError, ValueError):
+            model = None
+    fp = _sibling("feedpak")
+    path, w = fp.build(folder, meta, shift, charter=charter, song_audio=name, model=model, log=log)
+    warns += [f"FeedBack package: {x}." for x in w]
+    msg = f"FeedBack package: {path.name} — FeedBack plays it with a mixer per stem (bass off)"
+    if str(copy_to or "").strip():
+        try:
+            import shutil
+            dest = Path(str(copy_to).strip()).expanduser()
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dest / path.name)
+            msg += f"; copied to {dest}"
+        except OSError as e:
+            warns.append(f"FeedBack package not copied to {copy_to}: {e}.")
+    else:
+        msg += "; copy it to FeedBack's songs folder (or set feedpak_dir in stems2midi.ini)"
+    warns.append(msg + ".")
+    return path.name, warns
+
+
 def _audio_seconds(path: Path) -> float:
     try:
         import soundfile as sf
@@ -1546,12 +1589,50 @@ def _audio_seconds(path: Path) -> float:
         return 0.0
 
 
+def name_meta(name: str | Path | None, folder: str | Path | None = None) -> dict:
+    """Artist/title/album/year from a song file's name ("Artist - Title.mp3"),
+    completed from its tags (ID3…) when the file is found — as given, next to
+    the result folder or in it."""
+    guess = _sibling("rsexport").guess_meta(str(name or ""))
+    if not name:
+        return guess
+    cands = [Path(str(name))]
+    if folder is not None:
+        cands += [Path(folder).parent / Path(str(name)).name, Path(folder) / Path(str(name)).name]
+    for p in cands:
+        try:
+            if p.is_file() and p.suffix.lower() not in (".json", ".xml"):
+                return _sibling("audiotags").tag_meta(p, guess)
+        except OSError:
+            continue
+    return guess
+
+
+def _meta_from_tags(input_path: Path, out: Path, opts: Options, res: Result) -> None:
+    """Fill opts.meta from the song file's tags when its name has no artist,
+    and save its embedded cover as cover.jpg."""
+    at = _sibling("audiotags")
+    try:
+        got = name_meta(input_path)
+        used = got.pop("from_tags", [])
+        for k in used:
+            if not opts.meta.get(k) and got.get(k):
+                opts.meta[k] = got[k]
+        if used:
+            res.warnings.append("From the file's tags: " + ", ".join(f"{k} {got[k]!r}" for k in used) + ".")
+        cover = at.save_cover(input_path, out)
+        if cover:
+            res.warnings.append(f"Cover from the file's tags: {cover}.")
+    except Exception as e:  # noqa: BLE001 — tags are a bonus
+        res.warnings.append(f"File tags not read: {e}.")
+
+
 def _fetch_meta(folder: Path, input_path: Path, opts: Options, res: Result, log=None) -> None:
     """Cover + lyrics into ``folder``; fills missing album/year and, without
     --lyrics, uses the lyrics found."""
     mf = _sibling("metafetch")
     mf.set_version(__version__)
-    guess = _sibling("rsexport").guess_meta(input_path.name)
+    guess = name_meta(input_path)
     artist = opts.meta.get("artist") or guess.get("artist") or ""
     title = opts.meta.get("title") or guess.get("title") or ""
     got = mf.fetch(folder, artist, title, opts.meta.get("album") or guess.get("album") or "",
@@ -1593,6 +1674,8 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
         if progress:
             progress(max(0.0, min(1.0, frac)), stage, msg)
 
+    opts.meta = dict(opts.meta or {})
+    _meta_from_tags(input_path, out, opts, res)
     if opts.fetch_meta:
         report(0.005, "fetch", "Looking up album art and lyrics…")
         _fetch_meta(out, input_path, opts, res, log=lambda m: report(0.005, "fetch", m))
@@ -2013,6 +2096,19 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
         except Exception as e:  # noqa: BLE001 — never fail the job over the extra file
             res.warnings.append(f"DLC Builder project not written: {e}")
 
+    if opts.feedpak and res.rsxml:
+        report(0.999, "project", "Writing the FeedBack package…")
+        try:
+            mix = (np.sum(list(stems_audio.values()), axis=0)
+                   if not opts.skip_separation and stems_audio and not res.project else None)
+            res.feedpak, warns = write_feedpak(out, opts.meta, opts.rs_shift, opts.charter, res.model,
+                                               opts.feedpak_dir, mix=mix, sr=sr,
+                                               source=None if opts.skip_separation else input_path,
+                                               log=lambda m: report(0.999, "project", m))
+            res.warnings.extend(warns)
+        except Exception as e:  # noqa: BLE001
+            res.warnings.append(f"FeedBack package not written: {e}")
+
     res.elapsed = round(time.monotonic() - t0, 2)
     (out / "stems2midi.json").write_text(json.dumps(asdict(res), indent=2), encoding="utf-8")
     report(1.0, "done", "Done")
@@ -2162,6 +2258,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="list the tones of DLC Builder's tone collection (words to filter by) and exit")
     p.add_argument("--no-dlc-project", dest="dlc_project", action="store_false",
                    help="don't write the DLC Builder project (Artist_Title.rs2dlc) and song.ogg")
+    p.add_argument("--no-feedpak", dest="feedpak", action="store_false",
+                   help="don't write the FeedBack package (Artist - Title.feedpak: arrangements, stems, "
+                        "beats, lyrics, cover)")
+    p.add_argument("--feedpak-dir", default="",
+                   help="also copy the .feedpak to this folder, e.g. FeedBack's songs folder "
+                        "(stems2midi.ini: feedpak_dir = …)")
     p.add_argument("--fetch-meta", action="store_true",
                    help="look up the album art (iTunes / Cover Art Archive → cover.jpg) and the lyrics "
                         "(LRCLIB → lyrics.txt, lined up when --lyrics isn't given); also fills album/year")
@@ -2277,7 +2379,7 @@ def main(argv: list[str] | None = None) -> int:
             old = json.loads((src / "bass.notes.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old = {}
-        guess = _sibling("rsexport").guess_meta(old.get("source") or src.name.removesuffix("_stems"))
+        guess = name_meta(old.get("source") or src.name.removesuffix("_stems"), src)
         for k in ("artist", "title", "album", "year"):
             if not meta.get(k):
                 meta[k] = str(old.get(k) or guess.get(k) or "")
@@ -2324,7 +2426,7 @@ def main(argv: list[str] | None = None) -> int:
         if _truthy(args.fetch_meta):
             mf = _sibling("metafetch")
             mf.set_version(__version__)
-            guess = _sibling("rsexport").guess_meta(audio_name or folder.name.removesuffix("_stems"))
+            guess = name_meta(audio_name or folder.name.removesuffix("_stems"), folder)
             got = mf.fetch(folder, meta.get("artist") or guess.get("artist") or "",
                            meta.get("title") or guess.get("title") or "", meta.get("album") or "", log=print)
             for n in got["notes"]:
@@ -2338,15 +2440,33 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Lyrics from the web ({got['lyrics']}) will be lined up — check them.")
 
         def project():
-            if not _truthy(args.dlc_project):
+            if _truthy(args.dlc_project):
+                try:
+                    name, warns = write_dlc_project(folder, args.charter, meta, shift, source=audio_name,
+                                                    tone=args.tone)
+                    for w in warns:
+                        print(("" if w.startswith("DLC Builder project") else "warning: ") + w)
+                except Exception as e:  # noqa: BLE001
+                    print(f"warning: DLC Builder project not written: {e}")
+            package()
+
+        def package():
+            if not _truthy(args.feedpak) or not any((folder / x).is_file() for x in ("bass_RS2.xml", LEAD_XML)):
                 return
+            for cand in ((folder.parent / Path(audio_name).name, folder / Path(audio_name).name) if audio_name else ()):
+                try:
+                    if cand.is_file() and _sibling("audiotags").save_cover(cand, folder):
+                        print(f"Cover from the file's tags: {cand.name} → cover")
+                        break
+                except Exception:  # noqa: BLE001
+                    pass
             try:
-                name, warns = write_dlc_project(folder, args.charter, meta, shift, source=audio_name,
-                                                tone=args.tone)
+                _name, warns = write_feedpak(folder, meta, shift, args.charter, copy_to=args.feedpak_dir,
+                                             source=audio_name, log=print)
                 for w in warns:
-                    print(("" if w.startswith("DLC Builder project") else "warning: ") + w)
+                    print(("" if w.startswith("FeedBack package:") else "warning: ") + w)
             except Exception as e:  # noqa: BLE001
-                print(f"warning: DLC Builder project not written: {e}")
+                print(f"warning: FeedBack package not written: {e}")
         if lyrics_text:
             if voc_path is None:
                 build_parser().error("--lyrics: no vocals stem in this folder (run the song again with --lyrics)")
@@ -2489,6 +2609,7 @@ def main(argv: list[str] | None = None) -> int:
         only=args.only, sustained=_truthy(args.sustained),
         lyrics_aligner=args.lyrics_aligner, keep_accents=_truthy(args.keep_accents),
         charter=str(args.charter or "").strip(), dlc_project=_truthy(args.dlc_project),
+        feedpak=_truthy(args.feedpak), feedpak_dir=str(args.feedpak_dir or "").strip(),
         tone=str(args.tone or "").strip(),
         fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
     )
@@ -2533,6 +2654,10 @@ def main(argv: list[str] | None = None) -> int:
             if res.project:     # the song audio moves with the XML
                 res.project, _w = write_dlc_project(res.out_dir, opts.charter, opts.meta, shift, tone=opts.tone,
                                                     source=None if opts.skip_separation else args.input)
+            if res.feedpak:
+                res.feedpak, _w = write_feedpak(res.out_dir, opts.meta, shift, opts.charter, res.model,
+                                                opts.feedpak_dir,
+                                                source=None if opts.skip_separation else args.input)
         except Exception as e:  # noqa: BLE001
             res.warnings.append(f"Rocksmith XML alignment failed: {e}")
 

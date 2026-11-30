@@ -802,6 +802,38 @@ Files already in the folder are kept. No network or no match is just a note.
 Genius has no lyrics API and its terms don't allow fetching its pages, so it
 isn't used.
 
+## FeedBack package (`feedpak.py`) and file tags (`audiotags.py`)
+
+Next to the XML the tool also writes **`Artist - Title.feedpak`**, FeedBack's
+own song package ([feedpak spec](https://github.com/got-feedback/feedpak-spec)):
+copy it to FeedBack's songs folder (or set `feedpak_dir` in `stems2midi.ini` /
+`--feedpak-dir` and it is copied there) and FeedBack plays it with a **mixer per
+stem** — no DLC Builder, no psarc. It holds, on the XML's clock (EOF lead-in
+included):
+
+* `arrangements/bass.json` (and `lead.json`) — `bass_RS2.xml` / `lead_RS2.xml`
+  read with FeedBack's own `lib/song.py`, so the notes are what FeedBack plays
+  from the XML; a 5-string tab (written for Rocksmith as B E A D, +7 / −1200
+  cents) goes back to a real **5-string bass** (B E A D G — FeedBack has one),
+  the notes moved off the top string back on the G string;
+* `stems/` — `full` (the song as recorded, off by default) and the separated
+  stems that add up to it without overlapping: the full set (drums, bass, other,
+  vocals[, guitar, piano]) when the run kept them all (`--stems all`), else bass +
+  backing. **The bass is off by default**, the rest on;
+* `song_timeline.json` (beats, sections, tempo per bar), `lyrics.json` (from
+  `vocals_RS2.xml`), `cover.jpg`, the charter as author, the separation model.
+
+The encoded stems are kept in `.feedpak_cache/` and reused while the WAVs and the
+lead-in don't change. Re-running on the folder rewrites the package.
+`--no-feedpak` / `feedpak = no` turns it off. Checked with the spec's validator
+and FeedBack's own loader.
+
+**File tags.** When the file name has no "Artist - Title", the artist and title
+come from the file's tags (ID3 in MP3s, Vorbis comments in FLAC/OGG, M4A with
+mutagen installed) — e.g. `Plutonio_Meu_Deus.mp3` tagged artist *Plutonio*.
+Album and year come from the tags when the name has none. A cover embedded in an
+MP3 is saved as `cover.jpg` (before any web lookup).
+
 ## Rocksmith XML (`rsexport.py`)
 
 Every transcription with a bass tab also writes **`bass_RS2.xml`**, a Rocksmith
