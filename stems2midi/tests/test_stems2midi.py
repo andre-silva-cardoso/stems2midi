@@ -734,3 +734,26 @@ def test_pyin_keeps_the_note_name_under_its_floor():
     y = np.concatenate([np.zeros(sr // 4, np.float32), y * np.minimum(1, t * 50)[: len(y)], np.zeros(sr // 4, np.float32)])
     notes = s2m.transcribe_pyin(y, sr, "A#0", "G4")
     assert notes and all(n.pitch % 12 == 9 for n in notes), [n.pitch for n in notes]   # A, not A#
+
+
+def test_quiet_decoder_hides_only_mpg123_noise(capfd):
+    import os
+    with s2m.quiet_decoder():
+        os.write(2, b"[src/libmpg123/id3.c:process_comment():587] error: No comment text / valid description?\n")
+        os.write(2, b"something else\n")
+    err = capfd.readouterr().err
+    assert "process_comment" not in err and "something else" in err
+
+
+def test_mp3_without_tags(tmp_path):
+    body = b"\xff\xfb\x90\x00" + bytes(range(200))
+    tag = b"COMM" + (10).to_bytes(4, "big") + b"\x00\x00" + b"\x00eng\x00" + b"\x00" * 5
+    f = tmp_path / "a.mp3"
+    f.write_bytes(b"ID3\x03\x00\x00" + bytes([0, 0, 0, len(tag)]) + tag + body)
+    with s2m.mp3_without_tags(f) as plain:
+        assert Path(plain).read_bytes() == body
+    assert not Path(plain).exists()                       # temporary copy removed
+    g = tmp_path / "b.wav"
+    g.write_bytes(b"RIFF")
+    with s2m.mp3_without_tags(g) as plain:
+        assert plain == str(g)

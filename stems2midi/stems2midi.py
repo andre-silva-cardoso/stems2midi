@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.6.0"
+__version__ = "1.6.1"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -282,6 +282,83 @@ def resolve_device(device: str) -> str:
 #  Audio I/O
 # ─────────────────────────────────────────────────────────────────────────────
 
+_MPG123_NOISE = re.compile(r"libmpg123|mpg123.*id3|process_comment|No comment text", re.I)
+
+
+class quiet_decoder:
+    """Hide libmpg123's notes about odd ID3 tags ("…id3.c:process_comment():587]
+    error: No comment text / valid description?" — an MP3 with an empty comment
+    tag). The C library prints them straight to stderr while libsndfile reads
+    an MP3; they change nothing. Other stderr output is passed on."""
+
+    def __enter__(self):
+        import tempfile
+        try:
+            sys.stderr.flush()
+            self._fd = os.dup(2)
+            self._tmp = tempfile.TemporaryFile()
+            os.dup2(self._tmp.fileno(), 2)
+        except (OSError, ValueError, AttributeError):
+            self._fd = None
+        return self
+
+    def __exit__(self, *exc):
+        if self._fd is None:
+            return False
+        try:
+            os.dup2(self._fd, 2)
+            os.close(self._fd)
+            self._tmp.seek(0)
+            text = self._tmp.read().decode("utf-8", "replace")
+            self._tmp.close()
+            keep = [ln for ln in text.splitlines() if ln.strip() and not _MPG123_NOISE.search(ln)]
+            if keep:
+                print("\n".join(keep), file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+        return False
+
+
+class mp3_without_tags:
+    """An MP3's audio without its ID3v2 tag, as a temporary copy — libmpg123
+    complains about odd tags (an empty comment) on stderr, and on Windows that
+    can't be hidden from Python. Other files: the file itself."""
+
+    def __init__(self, path: str | Path):
+        self.path, self._tmp = str(path), None
+
+    def __enter__(self) -> str:
+        if not self.path.lower().endswith(".mp3"):
+            return self.path
+        try:
+            with open(self.path, "rb") as f:
+                head = f.read(10)
+                if len(head) < 10 or head[:3] != b"ID3":
+                    return self.path
+                size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9]
+                f.seek(10 + size + (10 if head[5] & 0x10 else 0))
+                import tempfile
+                fd, self._tmp = tempfile.mkstemp(suffix=".mp3", prefix="s2m_")
+                with os.fdopen(fd, "wb") as out:
+                    shutil.copyfileobj(f, out, 1 << 20)
+            return self._tmp
+        except OSError:
+            self._cleanup()
+            return self.path
+
+    def _cleanup(self):
+        if self._tmp:
+            try:
+                os.unlink(self._tmp)
+            except OSError:
+                pass
+            self._tmp = None
+
+    def __exit__(self, *exc):
+        self._cleanup()
+        return False
+
+
 def load_audio(path: str | Path, samplerate: int, channels: int = 2) -> np.ndarray:
     """Decode any common audio file to float32 ``(channels, samples)`` at
     ``samplerate``. Tries soundfile (libsndfile ≥1.1 reads MP3), then librosa
@@ -291,7 +368,8 @@ def load_audio(path: str | Path, samplerate: int, channels: int = 2) -> np.ndarr
     errors = []
     try:
         import soundfile as sf
-        d, sr = sf.read(path, dtype="float32", always_2d=True)
+        with quiet_decoder(), mp3_without_tags(path) as plain:
+            d, sr = sf.read(plain, dtype="float32", always_2d=True)
         data = d.T
     except Exception as e:  # unsupported container (m4a, wma…)
         errors.append(f"soundfile: {e}")
@@ -1622,7 +1700,8 @@ def write_feedpak(folder: str | Path, meta: dict | None = None, shift: float = 0
 def _audio_seconds(path: Path) -> float:
     try:
         import soundfile as sf
-        return float(sf.info(str(path)).duration)
+        with quiet_decoder(), mp3_without_tags(path) as plain:
+            return float(sf.info(plain).duration)
     except Exception:  # noqa: BLE001
         return 0.0
 
