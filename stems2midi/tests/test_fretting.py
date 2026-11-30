@@ -253,3 +253,18 @@ def test_octave_pop_uses_octave_shape():
     for n in res.notes:
         assert res.tuning.strings[n.string] + n.fret == n.pitch
     assert not any(hasattr(n, "_octave_string") for n in res.notes)
+
+
+def test_choose_tuning():
+    e_song = [28] * 20 + [33] * 30 + [40] * 20 + [26] * 3          # a few slips under E
+    assert fr.choose_tuning(e_song)[0] == "4"
+    eb_song = [27] * 60 + [29] * 80 + [34] * 80 + [39] * 30 + [25] * 4 + [26] * 8   # Klepht
+    assert fr.choose_tuning(eb_song)[0] == "eb"
+    assert fr.choose_tuning(eb_song, five=True)[0] == "eb"
+    assert fr.choose_tuning([26] * 30 + [33] * 50 + [38] * 20)[0] == "drop-d"
+    # sub-octave bass (Plutónio): B0 / C#1 / A0 a lot, the rest from F#1 up
+    sub = [21] * 100 + [23] * 70 + [25] * 28 + [30] * 44 + [32] * 20 + [35] * 26 + [37] * 32 + [42] * 19
+    preset, why = fr.choose_tuning(sub)
+    assert preset == "4" and "sub-octave" in why and "auto5" in why
+    assert fr.choose_tuning(sub, five=True)[0] == "5"
+    assert fr.choose_tuning([])[0] == "4"

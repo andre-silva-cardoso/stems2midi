@@ -219,7 +219,7 @@ def _parts(raw) -> str | None:
 def _tuning(raw) -> str:
     """Bass tuning spec for the tab; raises ValueError if it can't be parsed."""
     t = str(raw or "auto").strip()
-    if t.lower() in ("none", "auto"):
+    if t.lower() in ("none", "auto", "auto5"):
         return t.lower()
     if not _TUNING_RE.match(t):
         raise ValueError("tuning: only note names, numbers, spaces and commas")

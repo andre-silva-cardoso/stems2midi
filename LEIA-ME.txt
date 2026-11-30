@@ -48,9 +48,11 @@ USAR
   Ajuda completa:                    stems2midi.bat --help
 • Opções por omissão para o modo "arrastar": defina a variável de ambiente
   STEMS2MIDI_ARGS, por exemplo  --stems all --quantize 16 --model htdemucs_ft
-• Afinação do baixo para a tablatura (por omissão "auto": 4 cordas E A D G, ou
-  5 cordas B E A D G quando a música desce abaixo do Mi):
-    --tuning 4            (sempre 4 cordas)          --tuning 5   (5 cordas B E A D G)
+• Afinação do baixo para a tablatura (por omissão "auto": 4 cordas, escolhida pela nota mais
+  grave tocada muitas vezes — Ré#1 → E♭ standard, Ré1 → Drop D, senão E standard; notas abaixo
+  de Ré1 são tratadas como a oitava de baixo (sub-grave, 808) e sobem uma oitava):
+    --tuning auto5        (igual, mas 5 cordas B E A D G quando a música desce muito abaixo do Ré)
+    --tuning 4            (sempre 4 cordas E)        --tuning 5   (5 cordas B E A D G)
     --tuning drop-d
     --tuning "C#1 F#1 B1 E2"                         --tuning=-1,-1,-1,-1
 

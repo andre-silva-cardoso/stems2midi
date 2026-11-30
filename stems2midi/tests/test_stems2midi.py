@@ -503,17 +503,22 @@ def test_rocksmith_xml_route(client):
     assert b"<albumName></albumName>" in x.content
 
 
-def test_pipeline_auto_tuning_picks_five_string_for_low_b(tmp_path):
+def test_pipeline_auto5_tuning_picks_five_string_for_low_b(tmp_path):
     pytest.importorskip("librosa")
     sf = pytest.importorskip("soundfile")
     pat = [(23, .5), (23, .5), (26, .5), (28, .5)] * 4 + [(33, .5), (35, .5)]   # B0 D1 E1 riff
     y, sr, _truth = _pluck_line(pat=pat)
     src = tmp_path / "bass.wav"
     sf.write(str(src), y, sr)
-    res = s2m.run_pipeline(src, tmp_path / "o", s2m.Options(skip_separation=True, bpm=110))
+    res = s2m.run_pipeline(src, tmp_path / "o", s2m.Options(skip_separation=True, bpm=110, tuning="auto5"))
     data = json.loads((tmp_path / "o" / "bass.notes.json").read_text())
     assert data["tuning"]["strings"] == [23, 28, 33, 38, 43], res.warnings
-    assert any("Tuning (auto): B standard (5)" in w for w in res.warnings)
+    assert any("Tuning (auto5): B standard (5)" in w for w in res.warnings)
+    # plain auto stays on a 4-string: the low B is taken as the sub-octave
+    resa = s2m.run_pipeline(src, tmp_path / "oa", s2m.Options(skip_separation=True, bpm=110))
+    data = json.loads((tmp_path / "oa" / "bass.notes.json").read_text())
+    assert len(data["tuning"]["strings"]) == 4, resa.warnings
+    assert any("Tuning (auto):" in w and "sub-octave" in w for w in resa.warnings)
     # with a fixed 4-string tuning it only suggests
     res4 = s2m.run_pipeline(src, tmp_path / "o4", s2m.Options(skip_separation=True, bpm=110, tuning="4"))
     assert any("5-string in B standard" in w for w in res4.warnings)
@@ -718,3 +723,14 @@ def test_pipeline_fetches_cover_and_writes_project(tmp_path, monkeypatch):
     assert proj["AlbumArtFile"] == "cover.jpg" and proj["Year"] == 1998
     # the input is a stem here: not used as the song audio
     assert proj["AudioFile"]["Path"] == "" and any("set it in DLC Builder" in w for w in res.warnings)
+
+
+def test_pyin_keeps_the_note_name_under_its_floor():
+    """A note an octave under pYIN's fmin used to come out at fmin (A0 → A#0)."""
+    pytest.importorskip("librosa")
+    sr = 11025
+    t = np.arange(int(sr * 1.5)) / sr
+    y = (0.6 * np.sin(2 * np.pi * 27.5 * t) + 0.15 * np.sin(2 * np.pi * 55 * t)).astype(np.float32)
+    y = np.concatenate([np.zeros(sr // 4, np.float32), y * np.minimum(1, t * 50)[: len(y)], np.zeros(sr // 4, np.float32)])
+    notes = s2m.transcribe_pyin(y, sr, "A#0", "G4")
+    assert notes and all(n.pitch % 12 == 9 for n in notes), [n.pitch for n in notes]   # A, not A#

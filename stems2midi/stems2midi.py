@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.4.2"
+__version__ = "1.4.3"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -134,7 +134,7 @@ class Options:
     audio_format: str = "wav"               # wav | flac
     skip_separation: bool = False           # input already is the stem to transcribe
     repo: str | None = None                 # local folder with Demucs weights (offline)
-    tuning: str | None = "auto"             # bass tuning for the tab ("auto" = 4-string E or 5-string B; None = no tab)
+    tuning: str | None = "auto"             # bass tuning for the tab ("auto" = 4-string E / E♭ / Drop D, "auto5" also 5-string B; None = no tab)
     slap: str | None = None                 # slap sections: "all" or "0:32-1:05, 130-162"
     rs_xml: bool = True                     # also write bass_RS2.xml (Rocksmith 2014) when there is a tab
     meta: dict = field(default_factory=dict)  # artist/title/album/year for the XML (default: from the file name)
@@ -743,6 +743,7 @@ def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
         f0_parts.append(f0 if last else f0[: block // hop])
         cb((b + 1) / n_blocks * 0.85, "transcribe", f"Tracking pitch… {int((b + 1) / n_blocks * 100)}%")
     f0 = np.concatenate(f0_parts)
+    f0 = _lift_floor(y, sr, f0, f_lo, f_hi, frame, hop)
     n = f0.size
 
     rms = librosa.feature.rms(y=y, frame_length=frame, hop_length=hop, center=True)[0][:n]
@@ -769,6 +770,46 @@ def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
         notes = merge_double_triggers(notes)
     return merge_weak_repeats(notes, onset_env, hop_s, REPEAT_MIN_ATTACK, rise_curve=rise_curve,
                               min_rise_db=SUSTAINED_RISE_DB if sustained else REPEAT_MIN_RISE_DB)
+
+
+def _lift_floor(y: np.ndarray, sr: int, f0: np.ndarray, f_lo: float, f_hi: float,
+                frame: int, hop: int) -> np.ndarray:
+    """pYIN can't go below ``fmin``: a note heard an octave too low (the bass's
+    sub-octave) under ``fmin`` comes out *at* ``fmin`` — a wrong note, not just
+    a wrong octave (A1 heard as A0 → A#0 → A#1). Those frames are tracked again
+    with a longer frame down to an octave lower, so the pitch class is right and
+    folding by octaves later gives the note."""
+    import librosa
+    floor = np.isfinite(f0) & (f0 < f_lo * 2 ** (0.5 / 12))
+    if not floor.any():
+        return f0
+    out = f0.copy()
+    pad = frame // hop + 2
+    idx = np.flatnonzero(floor)
+    runs, start, prev = [], idx[0], idx[0]
+    for i in idx[1:]:
+        if i - prev > 2 * pad:
+            runs.append((start, prev))
+            start = i
+        prev = i
+    runs.append((start, prev))
+    long = frame * 2                       # twice the frame: room for an octave lower
+    for a, b in runs:
+        a0, b0 = max(0, a - pad), min(f0.size, b + pad + 1)
+        seg = y[a0 * hop: b0 * hop]
+        if len(seg) < long:
+            continue
+        with warnings.catch_warnings(), np.errstate(invalid="ignore"):
+            warnings.filterwarnings("ignore", category=RuntimeWarning)
+            g, v, _p = librosa.pyin(seg, fmin=f_lo / 2, fmax=f_lo * 2, sr=sr, frame_length=long, hop_length=hop,
+                                    fill_na=np.nan, center=True, max_transition_rate=PYIN_MAX_TRANSITION)
+        g = np.where(v, g, np.nan)
+        for i in range(a, b + 1):
+            if floor[i]:
+                j = i - a0
+                if j < g.size and np.isfinite(g[j]) and g[j] < f_lo * 2 ** (0.5 / 12):
+                    out[i] = g[j]
+    return out
 
 
 def merge_double_triggers(notes: list[Note], within: float = 0.15) -> list[Note]:
@@ -1625,7 +1666,8 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             tab_tuning = None
             gp_strings = None          # tuning of a Guitar Pro file whose strings are kept
             sections_info = None       # --sections-from: where each example was placed
-            auto_tuning = stem == "bass" and str(opts.tuning or "").strip().lower() == "auto"
+            auto_tuning = stem == "bass" and str(opts.tuning or "").strip().lower() in _fretting().AUTO_TUNINGS
+            auto_five = auto_tuning and str(opts.tuning).strip().lower() == "auto5"
             if lead:
                 tab_tuning = _fretting().Tuning(GUITAR_STANDARD, "E standard (guitar)")
             if stem == "bass" and opts.tuning:
@@ -1774,12 +1816,12 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             }
             if tab_tuning is not None and notes:
                 better, why = (_fretting().suggest_tuning([n.pitch for n in notes], tab_tuning)
-                               if stem == "bass" else (None, ""))
+                               if stem == "bass" and not auto_tuning else (None, ""))
                 if auto_tuning:
-                    if better:
-                        tab_tuning = _fretting().parse_tuning(better)
-                    res.warnings.append(f"Tuning (auto): {tab_tuning.label()}"
-                                        + (f" — {why}" if better else "."))
+                    preset, why = _fretting().choose_tuning([n.pitch for n in notes], five=auto_five)
+                    tab_tuning = _fretting().parse_tuning(preset)
+                    res.warnings.append(f"Tuning (auto{'5' if auto_five else ''}): {tab_tuning.label()}"
+                                        + (f" — {why}." if why else "."))
                 elif better:
                     res.warnings.append(f"{why[0].upper()}{why[1:]} Re-run with that tuning "
                                         f"(Bass tuning → 5-string · B E A D G, or --tuning 5); "
@@ -2033,10 +2075,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="snap notes to a beat grid (16 = sixteenths; default off)")
     p.add_argument("--bpm", type=float, help="force the MIDI tempo instead of detecting it")
     p.add_argument("--tuning", default="auto",
-                   help="bass tuning for the string/fret tab: auto, 4, 5, 5c, drop-d, eb, d-standard, "
+                   help="bass tuning for the string/fret tab: auto, auto5, 4, 5, 5c, drop-d, eb, d-standard, "
                         "drop-c, note names 'D1 A1 D2 G2', MIDI '26,33,38,43' or offsets "
-                        "'-2,0,0,0'; 'none' = no tab. auto (default) = 4-string E A D G unless "
-                        "many notes go below E1, then 5-string B E A D G")
+                        "'-2,0,0,0'; 'none' = no tab. auto (default) = a 4-string tuning from the lowest "
+                        "note played often: E standard, E♭ standard (D#1) or Drop D (D1); lower notes are "
+                        "taken as the sub-octave and moved up. auto5 = the same, but a 5-string B E A D G "
+                        "when the song often goes below D1")
     p.add_argument("--max-fret", type=int, default=24, help="highest fret on the neck (default 24)")
     p.add_argument("--slap", help="slapped parts of the song: 'all', ranges like '0:32-1:05, 2:10-2:40', part "
                                   "names from --parts ('verse,chorus' = every verse and chorus), "
@@ -2394,7 +2438,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.model not in MODELS and not args.repo:
         build_parser().error(f"unknown model {args.model!r} (choose from {', '.join(sorted(MODELS))})")
-    if str(args.tuning).lower() not in ("none", "auto"):
+    if str(args.tuning).lower() not in ("none", "auto", "auto5"):
         try:
             _fretting().parse_tuning(args.tuning)
         except ValueError as e:

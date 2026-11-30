@@ -94,7 +94,7 @@ Main options (`--help` lists all):
 | `--engine` | `auto` | `pyin` (monophonic, default for bass) or `basic-pitch` (polyphonic, optional) |
 | `--quantize` | `0` | snap to 1/8, 1/16 or 1/32 notes on the detected beat grid |
 | `--bpm` | auto | force the MIDI tempo |
-| `--tuning` | `auto` | bass tuning for the tab: `auto` (4-string E standard, or 5-string B standard when the song goes below E — see below), `4`, `5`, `5c`, `drop-d`, `eb`, `d-standard`, `drop-c`, `5-drop-a`, note names `"D1 A1 D2 G2"`, MIDI `26,33,38,43`, offsets `--tuning=-2,0,0,0`, or `none` |
+| `--tuning` | `auto` | bass tuning for the tab: `auto` (4-string E standard, E♭ standard or Drop D from the lowest note played often — see below), `auto5` (the same, or 5-string B standard), `4`, `5`, `5c`, `drop-d`, `eb`, `d-standard`, `drop-c`, `5-drop-a`, note names `"D1 A1 D2 G2"`, MIDI `26,33,38,43`, offsets `--tuning=-2,0,0,0`, or `none` |
 | `--max-fret` | `24` | highest fret on the neck |
 | `--fmin/--fmax` | `B0`/`G4` for bass | pitch range |
 | `--shifts N` | `1` | Demucs test-time augmentation: slightly better, N× slower |
@@ -198,13 +198,19 @@ a row of short identical notes. Note F1 on 13 charted songs: Delfins
 Relax 0.618 → 0.648, the others within ±0.005 (0.30 merged more but cost up to
 0.013 elsewhere). `STEMS2MIDI_REPEAT_MIN_ATTACK=0` turns it off.
 
-## Tuning: 4-string E or 5-string B
+## Tuning: auto (4-string) and auto5
 
-The bass is tracked down to B0 whatever tuning you pick. When **at least 10
-notes and 8 % of all notes** fall below the lowest open string, the song most
-likely needs lower strings: with `auto` (the default) the tab is made for a
-5-string in B standard, otherwise a warning suggests it (and the low notes are
-moved up an octave). Measured on 15 charted songs: Korn *Word Up* (D standard)
+The bass is tracked down to B0 whatever tuning you pick (pYIN can't go lower:
+a note heard an octave too low, under its floor, is tracked again with a longer
+frame, so it keeps its name — A1 heard as A0 used to come out as A#). With
+`auto` (the default) the tuning comes from the **lowest note played often**
+(≥ 8 times and ≥ 4 % of the notes): D#1 → E♭ standard, D1 → Drop D, otherwise
+E standard; notes below D1 are taken as the bass's sub-octave (synth / 808
+bass, octave slips) and moved up an octave, with a warning when there are many.
+`auto5` does the same but picks a 5-string in B standard when the song often
+goes below D1. With a fixed tuning, a warning suggests lower strings when
+**at least 10 notes and 8 % of all notes** fall below the lowest open string
+(they are moved up an octave). Measured on 15 charted songs: Korn *Word Up* (D standard)
 30 % of its notes below E1, Primus 17 %; the E-standard songs 0–6 % (slides,
 octave slips) — tracking down to B0 changed the E-standard songs' scores by
 < 0.01.

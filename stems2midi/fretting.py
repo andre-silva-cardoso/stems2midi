@@ -44,6 +44,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -470,6 +471,52 @@ def suggest_tuning(pitches: Sequence[int], tuning) -> tuple[str | None, str]:
         return None, msg + "."
     alt = " (or Drop D / D standard on a 4-string)" if min(below) >= 26 and len(tun.strings) == 4 else ""
     return "5", msg + f": the song probably needs a 5-string in B standard{alt}."
+
+
+AUTO_TUNINGS = ("auto", "auto5")      # --tuning auto: 4-string only; auto5: a 5-string B too
+FLOOR_MIN = 8                         # a pitch played this often (and ≥ FLOOR_SHARE) is a real low note
+FLOOR_SHARE = 0.04
+SUB_FOLD = 26                         # 4-string auto: lower notes are the bass's sub-octave → up an octave
+
+
+def _floor(pitches: list[int]) -> int | None:
+    """The lowest pitch played often enough not to be a slip."""
+    if not pitches:
+        return None
+    need = max(FLOOR_MIN, FLOOR_SHARE * len(pitches))
+    counts = Counter(pitches)
+    for p in sorted(counts):
+        if counts[p] >= need:
+            return p
+    return min(pitches)
+
+
+def choose_tuning(pitches: Sequence[int], five: bool = False) -> tuple[str, str]:
+    """(preset, why) for --tuning auto / auto5, from the lowest note the song
+    plays often: E♭1 → E♭ standard, D1 → Drop D, lower → 5-string B standard
+    (auto5) or, on a 4-string, those notes are taken as the bass's sub-octave
+    (synth / 808 bass, octave slips) and moved up an octave."""
+    pitches = [int(p) for p in pitches]
+    if not pitches:
+        return "4", ""
+    low = _floor(pitches)
+    sub = [p for p in pitches if p < SUB_FOLD]
+    note = ""
+    if low < SUB_FOLD:
+        if five and low <= 25:
+            n = sum(1 for p in pitches if p < 28)
+            return "5", (f"{n} note(s) ({n / len(pitches):.0%}) below E1, played often down to "
+                         f"{midi_to_note(low)}")
+        note = (f"; {len(sub)} note(s) ({len(sub) / len(pitches):.0%}) sound below D1 (down to "
+                f"{midi_to_note(min(sub))}) — taken as the bass's sub-octave and moved up an octave"
+                + ("" if five else " (a 5-string B? --tuning 5 or auto5)"))
+        pitches = [p + 12 * max(0, -(-(SUB_FOLD - p) // 12)) for p in pitches]
+        low = _floor(pitches)
+    if low >= 28:
+        return "4", f"lowest note played often {midi_to_note(low)}{note}"
+    if low == 27:
+        return "eb", f"lowest note played often {midi_to_note(low)}{note}"
+    return "drop-d", f"lowest note played often {midi_to_note(low)}{note}"
 
 
 # ── slap & pop ──────────────────────────────────────────────────────────────
