@@ -176,6 +176,7 @@ def gp_tracks(path: str | Path) -> list[dict]:
         for t, info in zip(gx._gpif_tracks(root), gx.list_tracks(str(path))):
             out.append({"index": info["index"], "name": info["name"], "strings": info["strings"],
                         "is_bass": bool(info["is_bass"]) and not info["is_drums"], "notes": info["notes"],
+                        "drums": bool(info["is_drums"]),
                         "tuning": sorted(t.get("string_pitches") or [])})
         return out
     gp2rs, _ = _gp2rs()
@@ -184,16 +185,36 @@ def gp_tracks(path: str | Path) -> list[dict]:
     for i, t in enumerate(song.tracks):
         drums = bool(getattr(t, "isPercussionTrack", False))
         n = sum(len(b.notes) for m in t.measures for v in m.voices for b in v.beats)
-        out.append({"index": i, "name": t.name.strip(), "strings": len(t.strings),
+        out.append({"index": i, "name": t.name.strip(), "strings": len(t.strings), "drums": drums,
                     "is_bass": (not drums) and bool(t.strings) and gp2rs._is_bass_track(t), "notes": n,
                     "tuning": sorted(s.value for s in t.strings),
                     "capo": int(getattr(t, "offset", 0) or 0)})
     return out
 
 
-def pick_track(tracks: list[dict], track: str | int | None = None) -> dict:
-    """The bass track: ``track`` (number from 1 as Guitar Pro shows it, or part
-    of the name) or the first bass track with notes (a bass name breaks ties)."""
+_LEAD_WORDS = ("lead", "solo", "principal")
+_GUITAR_WORDS = ("guitar", "guitarra", "gtr", "guit", "lead", "solo")
+
+
+def pick_guitar_track(tracks: list[dict]) -> dict:
+    """The lead guitar track: a 6–8-string, non-bass, non-drum track with notes;
+    "lead"/"solo" in the name first, then "guitar", then the first one."""
+    cand = [t for t in tracks if t["notes"] and not t["is_bass"] and not t.get("drums")
+            and 6 <= int(t.get("strings") or 0) <= 8 and not _is_bass_name(t["name"])]
+    if not cand:
+        raise ValueError("no guitar track found (tracks: " + ", ".join(
+            f"{t['index'] + 1} {t['name']}" for t in tracks) + ") — choose one with --lead-track")
+
+    def rank(t):
+        low = t["name"].lower()
+        return (not any(w in low for w in _LEAD_WORDS), not any(w in low for w in _GUITAR_WORDS), t["index"])
+    return min(cand, key=rank)
+
+
+def pick_track(tracks: list[dict], track: str | int | None = None, kind: str = "bass") -> dict:
+    """The bass track (``kind="guitar"``: the lead guitar track): ``track``
+    (number from 1 as Guitar Pro shows it, or part of the name) or the first
+    bass track with notes (a bass name breaks ties)."""
     if track not in (None, ""):
         key = str(track).strip()
         if key.isdigit():
@@ -205,6 +226,8 @@ def pick_track(tracks: list[dict], track: str | int | None = None) -> dict:
         if not hit:
             raise ValueError(f"no track named like {key!r} (tracks: {', '.join(t['name'] for t in tracks)})")
         return hit[0]
+    if kind == "guitar":
+        return pick_guitar_track(tracks)
     # a low tuning alone isn't enough: MIDI-made files put strings / synths on "bass" tunings
     bass = [t for t in tracks if t["is_bass"] and t["notes"]
             and (_is_bass_name(t["name"]) or not _is_other_name(t["name"]))]
@@ -255,8 +278,9 @@ def _slap_key(t: float, s: int, f: int, ebeats: list, n_strings: int):
     return (num, int(round(pos * 4)), n_strings - s, f)
 
 
-def read_gp(path: str | Path, track: str | int | None = None) -> tuple[list[tuple], dict]:
-    """Bass notes of a Guitar Pro file as performed (repeats expanded):
+def read_gp(path: str | Path, track: str | int | None = None, kind: str = "bass") -> tuple[list[tuple], dict]:
+    """Bass notes (``kind="guitar"``: lead guitar notes, the top note of each
+    chord) of a Guitar Pro file as performed (repeats expanded):
     [(start_s, dur_s, midi, {"s", "f", "tech"?, "lg"?, "dead"?})] in the file's time
     (dead notes have no pitch: kept for lining up, then left out), and
     {"track", "tracks", "tuning" (open strings low → high), "muted"}."""
@@ -264,7 +288,9 @@ def read_gp(path: str | Path, track: str | int | None = None) -> tuple[list[tupl
     import xml.etree.ElementTree as ET
     path = Path(path)
     tracks = gp_tracks(path)
-    tr = pick_track(tracks, track)
+    guitar = kind == "guitar"
+    arr = "Lead" if guitar else "Bass"
+    tr = pick_track(tracks, track, kind)
     single_pass = False
     slaps = {}
     if path.suffix.lower() in (".gpx", ".gp"):
@@ -274,14 +300,14 @@ def read_gp(path: str | Path, track: str | int | None = None) -> tuple[list[tupl
         single_pass = any(mb.find("Repeat") is not None or mb.find("AlternateEndings") is not None
                           for mb in mbars)
         with tempfile.TemporaryDirectory() as tmp:
-            files = gx.convert_file(str(path), tmp, [tr["index"]], 0.0, {tr["index"]: "Bass"})
+            files = gx.convert_file(str(path), tmp, [tr["index"]], 0.0, {tr["index"]: arr})
             if not files:
                 raise ValueError(f"{path.name}: track {tr['name']!r} gave no notes")
             xml = Path(files[0]).read_text(encoding="utf-8")
     else:
         gp2rs, _ = _gp2rs()
         gsong = _parse_gp(path)
-        xml = gp2rs.convert_track(gsong, tr["index"], 0.0, "Bass")
+        xml = gp2rs.convert_track(gsong, tr["index"], 0.0, arr)
         slaps = _gp_slaps(gsong, tr["index"])
     root = ET.fromstring(xml.encode("utf-8") if isinstance(xml, str) else xml)
     opens = list(tr["tuning"])
@@ -293,10 +319,10 @@ def read_gp(path: str | Path, track: str | int | None = None) -> tuple[list[tupl
     raw = []                       # (time, sustain, string, fret, element)
     for n in lv.findall("notes/note"):
         raw.append((float(n.get("time")), float(n.get("sustain") or 0), n))
-    for c in lv.findall("chords/chord"):     # bass: keep the lowest string of a chord / double stop
+    for c in lv.findall("chords/chord"):     # bass: the lowest string of a chord / double stop; lead: the top
         cn = c.findall("chordNote")
         if cn:
-            low = min(cn, key=lambda x: int(x.get("string", 0)))
+            low = (max if guitar else min)(cn, key=lambda x: int(x.get("string", 0)))
             raw.append((float(c.get("time")), float(low.get("sustain") or 0), low))
     raw.sort(key=lambda r: r[0])
     ebeats = [(float(e.get("time")), int(e.get("measure", -1))) for e in root.iter("ebeat")]
@@ -328,12 +354,14 @@ def read_gp(path: str | Path, track: str | int | None = None) -> tuple[list[tupl
     if not out:
         raise ValueError(f"no notes in {path.name} ({tr['name']})")
     # a bass tabbed on a guitar-tuned track (E2 A2 D3 G3 …) sounds an octave lower
-    octave = -12 if min(opens) >= 36 and (tr["is_bass"] or _is_bass_name(tr["name"])) else 0
+    octave = -12 if not guitar and min(opens) >= 36 and (tr["is_bass"] or _is_bass_name(tr["name"])) else 0
     if octave:
         out = [(t, d, m + octave, x) for t, d, m, x in out]
         opens = [o + octave for o in opens]
     # its strings/frets are kept only on a bass tuning (4–6 strings, top ≤ C3)
     bass_tuning = 4 <= len(opens) <= 6 and max(opens) <= 48 and opens == sorted(set(opens))
+    if guitar:      # a 6-string guitar tuning (standard E2 … E4, or lower / higher a few semitones)
+        bass_tuning = len(opens) == 6 and 52 <= max(opens) <= 70 and opens == sorted(set(opens))
     if not bass_tuning:
         out = [(t, d, m, {k: v for k, v in x.items() if k not in ("s", "f")}) for t, d, m, x in out]
     beats = [(float(e.get("time")), int(e.get("measure", -1))) for e in root.iter("ebeat")]
@@ -345,7 +373,7 @@ def read_gp(path: str | Path, track: str | int | None = None) -> tuple[list[tupl
                  "repeats_once": single_pass}
 
 
-def read_notes(path: str | Path, track: str | int | None = None) -> list[tuple]:
+def read_notes(path: str | Path, track: str | int | None = None, kind: str = "bass") -> list[tuple]:
     """(start_s, dur_s, midi[, extra]) in the file's own time (Guitar Pro:
     ``extra`` = string/fret/technique — see :func:`read_gp`)."""
     path = Path(path)
@@ -354,7 +382,7 @@ def read_notes(path: str | Path, track: str | int | None = None) -> list[tuple]:
         raise ValueError(f"{path.name}: use MusicXML (.musicxml/.xml/.mxl), MIDI (.mid) "
                          "or Guitar Pro (.gp3/.gp4/.gp5/.gpx/.gp)")
     if ext in GP_EXTS:
-        return read_gp(path, track)[0]
+        return read_gp(path, track, kind)[0]
     if ext in (".mid", ".midi"):
         notes = read_midi(path)
     else:

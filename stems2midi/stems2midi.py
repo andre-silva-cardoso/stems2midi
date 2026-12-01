@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.6.1"
+__version__ = "1.7.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -163,6 +163,10 @@ class Options:
     fetch_meta: bool = False                # look up album art + lyrics (iTunes / LRCLIB) into the folder
     gp_export: bool = True                  # bass.gp5 (whole song, parts as markers) + bass.examples.gp5
     lead: bool = False                      # also a Lead arrangement from the guitar stem (one note at a time)
+    lead_notes_from: str | None = None      # Guitar Pro / MIDI / MusicXML of the lead guitar (whole song)
+    lead_sections_from: str | None = None   # Guitar Pro with one example of each part of the lead guitar
+    lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
+    drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
     feedpak: bool = True                    # Artist - Title.feedpak (FeedBack's own song package, stems)
     feedpak_dir: str = ""                   # also copy the .feedpak there (e.g. FeedBack's songs folder)
 
@@ -928,7 +932,7 @@ def stem_onsets(y: np.ndarray, sr: int, gate_db: float = -45.0) -> np.ndarray:
 
 
 def notes_from_file(path: str | Path, y: np.ndarray, sr: int,
-                    track: str | None = None) -> tuple[list[Note], dict]:
+                    track: str | None = None, kind: str = "bass") -> tuple[list[Note], dict]:
     """Notes of another transcriber's MusicXML / MIDI / Guitar Pro file, lined
     up with the stem ``y`` (see notesimport.py). A Guitar Pro tab also gives
     each note's string and slap/pop/hammer-on/pull-off/slide, and ``info``
@@ -936,9 +940,9 @@ def notes_from_file(path: str | Path, y: np.ndarray, sr: int,
     ni = _sibling("notesimport")
     gp = None
     if Path(path).suffix.lower() in ni.GP_EXTS:
-        raw, gp = ni.read_gp(path, track)
+        raw, gp = ni.read_gp(path, track, kind)
     else:
-        raw = ni.read_notes(path)
+        raw = ni.read_notes(path, kind=kind)
     onsets = stem_onsets(y, sr)
 
     def ref_notes():            # only when no single tempo ratio fits: a quick transcription to follow
@@ -959,7 +963,7 @@ def notes_from_file(path: str | Path, y: np.ndarray, sr: int,
         notes.append(Note(start=t, end=t + d, pitch=m, tech=x.get("tech"), legato=bool(x.get("lg")),
                           string=x.get("s")))
     info["gp"] = gp
-    return make_monophonic(notes, prefer="low"), info
+    return make_monophonic(notes, prefer="high" if kind == "guitar" else "low"), info
 
 
 def _mmss(t: float) -> str:
@@ -1016,12 +1020,13 @@ def parse_bar_spec(spec: str, bars: list[tuple[int, float, float]],
     return out
 
 
-def merge_notes(auto: list[Note], other: list[Note], ranges: list[tuple[float, float]]) -> list[Note]:
+def merge_notes(auto: list[Note], other: list[Note], ranges: list[tuple[float, float]],
+                prefer: str = "low") -> list[Note]:
     """``auto`` notes outside ``ranges``, ``other`` notes inside them."""
     def inside(t):
         return any(a - 0.03 <= t < b - 0.03 for a, b in ranges)
     keep = [n for n in auto if not inside(n.start)] + [n for n in other if inside(n.start)]
-    return make_monophonic(sorted(keep, key=lambda n: n.start), prefer="low")
+    return make_monophonic(sorted(keep, key=lambda n: n.start), prefer=prefer)
 
 
 # A same-pitch note that starts right where the previous one ends is kept as a
@@ -1067,12 +1072,14 @@ def make_monophonic(notes: list[Note], prefer: str = "low") -> list[Note]:
     usually octave/harmonic ghosts, so the lowest note wins by default."""
     if not notes:
         return []
-    notes = sorted(notes, key=lambda n: (n.start, n.pitch if prefer == "low" else -n.velocity))
+    notes = sorted(notes, key=lambda n: (n.start, n.pitch if prefer == "low"
+                                         else -n.pitch if prefer == "high" else -n.velocity))
     out: list[Note] = []
     for n in notes:
         if out and n.start < out[-1].end - 1e-3:
             last = out[-1]
-            better = (n.pitch < last.pitch) if prefer == "low" else (n.velocity > last.velocity)
+            better = (n.pitch < last.pitch if prefer == "low" else n.pitch > last.pitch if prefer == "high"
+                      else n.velocity > last.velocity)
             if n.start - last.start < 0.05:  # practically simultaneous: pick one
                 if better:
                     out[-1] = n
@@ -1429,10 +1436,29 @@ GP_SONG = "bass.gp5"
 GP_EXAMPLES = "bass.examples.gp5"
 
 
+def plain_bars(payload: dict, shift: float = 0.0) -> list[dict]:
+    """The XML's bars as the review lists them, without a review (the lead
+    guitar): [{t, end, bar, p, level}] — p = 1 for a bar without notes, so the
+    examples are taken where the guitar plays."""
+    rx = _sibling("rsexport")
+    bars = _sibling("review").bars_from_beat_map(rx.beat_map_for(payload))
+    xd = [t for t, m in rx.beat_map_for(payload, shift=shift) if m > 0] if shift else []
+    ts = np.array(sorted(n["t"] for n in payload.get("notes") or []), float)
+    out = []
+    for k, (a, b) in enumerate(bars):
+        has = bool(len(ts)) and int(np.searchsorted(ts, b - 0.03)) > int(np.searchsorted(ts, a - 0.03))
+        bar = 1 + int(np.argmin(np.abs(np.array(xd) - (a + shift)))) if xd else k + 1
+        out.append({"t": round(a, 3), "end": round(b, 3), "bar": bar, "p": 0.0 if has else 1.0, "level": "ok"})
+    return out
+
+
 def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict | None = None) -> tuple[dict, list]:
     """bass.gp5 (the whole song on the XML's bars, a marker at each part) and
-    bass.examples.gp5 (one example per part, for --sections-from). Returns
+    bass.examples.gp5 (one example per part, for --sections-from) — for the
+    Lead arrangement guitar.gp5 / guitar.examples.gp5. Returns
     ({"song": name, "examples": name}, warnings); never raises."""
+    lead = payload.get("arrangement") == "Lead"
+    gp_song, gp_examples = ("guitar.gp5", "guitar.examples.gp5") if lead else (GP_SONG, GP_EXAMPLES)
     try:
         import guitarpro  # noqa: F401
     except ImportError:
@@ -1461,11 +1487,11 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
         return p
 
     def stamp(p: Path):
-        if p.name in (GP_SONG, GP_EXAMPLES):
+        if p.name in (gp_song, gp_examples):
             stamps[p.name] = _sha1(p)
     try:
         bm = rx.beat_map_for(payload, shift=shift)
-        checked = payload.get("review") or []
+        checked = payload.get("review") or (plain_bars(payload, shift) if lead else [])
         segs = payload.get("parts_auto") or []
 
         def bar_no(i):
@@ -1473,7 +1499,7 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
         markers = {}
         if segs and checked:
             markers = {b: t for b, t in ge.part_markers(segs, bar_no).items() if b is not None}
-        dst = target(GP_SONG)
+        dst = target(gp_song)
         info = ge.export(dst, payload, bm, shift=shift - rx.ADVANCE_S, markers=markers, meta=m)
         stamp(dst)
         files["song"] = dst.name
@@ -1485,7 +1511,7 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
                     mk[nums[0]] = e["name"]
                     bars += nums
             if bars:
-                dst = target(GP_EXAMPLES)
+                dst = target(gp_examples)
                 ge.export(dst, payload, bm, shift=shift - rx.ADVANCE_S, markers=mk, bars=bars, meta=m)
                 stamp(dst)
                 files["examples"] = dst.name
@@ -1493,25 +1519,53 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
         warns.append(f"Guitar Pro: {files['song']} ({info['bars']} bars as in the XML / EOF"
                      + (", a marker at each part" if markers else "") + ")"
                      + (f" and {files['examples']} (one example per part)" if "examples" in files else "")
-                     + " — fix them in Guitar Pro and run on the folder with --notes-from / --sections-from.")
+                     + (" — fix them in Guitar Pro and run on the folder with --lead-notes-from / "
+                        "--lead-sections-from." if lead else
+                        " — fix them in Guitar Pro and run on the folder with --notes-from / --sections-from."))
     except Exception as e:  # noqa: BLE001 — an extra
         warns.append(f"Guitar Pro files not written: {e}")
     return files, warns
 
 
-def _gp_tuning(gp: dict, tab_tuning, auto_tuning: bool, res: Result):
+def guitar_tuning_label(strings) -> str:
+    """"E standard (guitar)", "E♭ standard (guitar)", "Drop D (guitar)"… or ""."""
+    off = [a - b for a, b in zip(strings, GUITAR_STANDARD)]
+    if len(off) != 6:
+        return ""
+    names = {0: "E", -1: "E♭", -2: "D", -3: "C#", -4: "C", -5: "B", 1: "F"}
+    if len(set(off)) == 1 and off[0] in names:
+        return f"{names[off[0]]} standard (guitar)"
+    if len(set(off[1:])) == 1 and off[0] == off[1] - 2 and off[1] in names:
+        drop = {0: "D", -1: "C#", -2: "C", -3: "B", -4: "A#", -5: "A"}.get(off[1])
+        return f"Drop {drop} (guitar)" if drop else ""
+    return ""
+
+
+def _gp_tuning(gp: dict, tab_tuning, auto_tuning: bool, res: Result, guitar: bool = False):
     """Track note + the Guitar Pro file's tuning for the tab (its strings kept).
     Returns (tab_tuning, gp_strings, auto_tuning)."""
     gp_strings = None
     res.warnings.append(
-        f"Guitar Pro track {gp['track_no']} '{gp['track']}'"
-        + (f" (of {len(gp['tracks'])}: {', '.join(gp['tracks'])}; --track to choose)"
+        ("Lead: " if guitar else "") + f"Guitar Pro track {gp['track_no']} '{gp['track']}'"
+        + (f" (of {len(gp['tracks'])}: {', '.join(gp['tracks'])}; "
+           f"{'--lead-track' if guitar else '--track'} to choose)"
            if len(gp["tracks"]) > 1 else "")
         + (" — written an octave up (guitar tuning), moved down." if gp.get("octave") else ".")
         + (f" {gp['muted']} dead note(s) left out." if gp.get("muted") else "")
         + (" Its repeat signs are read once (Guitar Pro 6–8 files): if the song plays them, "
            "save the tab as .gp5 (Guitar Pro / TuxGuitar) and use that." if gp.get("repeats_once")
            else ""))
+    if guitar:
+        if gp.get("tuning"):
+            st = tuple(int(v) for v in gp["tuning"])
+            tab_tuning = _fretting().Tuning(st, guitar_tuning_label(st))
+            gp_strings = st
+            res.warnings.append(f"Lead tuning from the Guitar Pro file: {tab_tuning.label()}; "
+                                f"strings and frets as in the tab.")
+        else:
+            res.warnings.append("Lead: the Guitar Pro track isn't a 6-string guitar tuning — its notes are "
+                                "used, the strings and frets are chosen again (E standard).")
+        return tab_tuning, gp_strings, False
     if gp.get("tuning") and (auto_tuning or (tab_tuning is not None
                                              and list(tab_tuning.strings) == gp["tuning"])):
         tab_tuning = _fretting().parse_tuning(gp["tuning"])
@@ -1901,12 +1955,26 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 report(_st + f * share, s, f"[{stem}] {m}")
 
             sub(0.0, "transcribe", f"Transcribing with {engine}…")
-            if stem == "bass" and opts.sections_from:
+            # a Guitar Pro / MIDI / MusicXML file for this stem: bass (--sections-from /
+            # --notes-from) or the lead guitar (--lead-sections-from / --lead-notes-from)
+            if stem == "bass":
+                sec_file, nf_file, nf_track, nf_use = (opts.sections_from, opts.notes_from, opts.notes_track,
+                                                       opts.notes_use)
+            elif lead:
+                sec_file, nf_file, nf_track, nf_use = (opts.lead_sections_from, opts.lead_notes_from,
+                                                       opts.lead_track, "all")
+            else:
+                sec_file = nf_file = nf_track = None
+                nf_use = "all"
+            kind = "guitar" if lead else "bass"
+            prefer = "high" if lead else "low"
+            what = "lead guitar" if lead else stem
+            if sec_file:
                 engine = "pyin+sections"
                 y_m = stems_audio[stem].mean(axis=0)
-                sub(0.05, "transcribe", f"Reading the examples in {Path(opts.sections_from).name}…")
-                raw, gp = _sibling("notesimport").read_gp(opts.sections_from, opts.notes_track)
-                tab_tuning, gp_strings, auto_tuning = _gp_tuning(gp, tab_tuning, auto_tuning, res)
+                sub(0.05, "transcribe", f"Reading the examples in {Path(sec_file).name}…")
+                raw, gp = _sibling("notesimport").read_gp(sec_file, nf_track, kind)
+                tab_tuning, gp_strings, auto_tuning = _gp_tuning(gp, tab_tuning, auto_tuning, res, guitar=lead)
                 auto = transcribe_pyin(y_m, sr, lo, hi, opts.min_note_ms,
                                        progress=lambda f, st, m: sub(0.1 + 0.6 * f, st, m),
                                        sustained=opts.sustained)
@@ -1916,29 +1984,29 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                                       onsets=stem_onsets(y_m, sr))
                 ex_notes = [Note(start=n["t"], end=n["t"] + n["d"], pitch=n["m"], tech=n.get("tech"),
                                  legato=bool(n.get("lg")), string=n.get("s")) for n in placed["notes"]]
-                notes = merge_notes(auto, ex_notes, placed["ranges"])
-                sections_info = {"file": Path(opts.sections_from).name, "occurrences": [
+                notes = merge_notes(auto, ex_notes, placed["ranges"], prefer)
+                sections_info = {"file": Path(sec_file).name, "occurrences": [
                     {k: (round(v, 3) if isinstance(v, float) else v) for k, v in o.items()}
                     for o in placed["occurrences"]], "ratio": placed["ratio"]}
                 if placed["parts"] and not opts.parts:
                     opts.parts = placed["parts"]        # the markers become the Rocksmith sections
-                res.warnings.append(f"{Path(opts.sections_from).name}: " + placed["report"].replace("\n", "; ")
+                res.warnings.append(("Lead — " if lead else "") + f"{Path(sec_file).name}: "
+                                    + placed["report"].replace("\n", "; ")
                                     + " — the rest is the built-in transcription.")
                 if not placed["occurrences"]:
-                    res.warnings.append("None of the examples matched the bass stem: same song / version? Same "
+                    res.warnings.append(f"None of the examples matched the {stem} stem: same song / version? Same "
                                         "tuning? Each example must start on its first beat (marker on that bar).")
-            elif stem == "bass" and opts.notes_from:
-                use = (opts.notes_use or "all").strip()
+            elif nf_file:
+                use = (nf_use or "all").strip()
                 engine = "file" if use.lower() == "all" else "pyin+file"
-                sub(0.05, "transcribe", f"Lining up the notes of {Path(opts.notes_from).name}…")
-                file_notes, imp = notes_from_file(opts.notes_from, stems_audio[stem].mean(axis=0), sr,
-                                                  opts.notes_track)
+                sub(0.05, "transcribe", f"Lining up the notes of {Path(nf_file).name}…")
+                file_notes, imp = notes_from_file(nf_file, stems_audio[stem].mean(axis=0), sr, nf_track, kind)
                 gp = imp.get("gp")
                 if gp:
-                    tab_tuning, gp_strings, auto_tuning = _gp_tuning(gp, tab_tuning, auto_tuning, res)
+                    tab_tuning, gp_strings, auto_tuning = _gp_tuning(gp, tab_tuning, auto_tuning, res, guitar=lead)
                 if imp.get("unmatched"):
                     res.warnings.append(
-                        "Where the file's notes mostly miss the bass attacks (a part missing, repeated or "
+                        f"Where the file's notes mostly miss the {what} attacks (a part missing, repeated or "
                         "played differently in the file? check in EOF): "
                         + ", ".join(f"{_mmss(a)}-{_mmss(b)}" for a, b in imp["unmatched"]) + ".")
                 notes = file_notes
@@ -1960,16 +2028,17 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                         chosen = [(k, a, b) for k, a, b in bars
                                   if any(x - 0.05 <= a and b <= y + 0.05 for x, y in ranges)] or \
                                  [(0, x, y) for x, y in ranges]
-                    notes = merge_notes(auto, file_notes, [(a, b) for _k, a, b in chosen])
+                    notes = merge_notes(auto, file_notes, [(a, b) for _k, a, b in chosen], prefer)
                     nums = [k for k, _a, _b in chosen if k]
                     merge_msg = (
-                        f"Bars from {Path(opts.notes_from).name}: {len(chosen)} of {len(bars)}"
+                        f"Bars from {Path(nf_file).name}: {len(chosen)} of {len(bars)}"
                         + (f" ({_compact_ranges(nums)})" if nums else "")
                         + "; the rest is the built-in transcription.")
                 else:
                     merge_msg = ""
                 res.warnings.append(
-                    f"Notes from {Path(opts.notes_from).name}: {imp['notes']} lined up with the bass stem "
+                    ("Lead — " if lead else "")
+                    + f"Notes from {Path(nf_file).name}: {imp['notes']} lined up with the {stem} stem "
                     f"({imp['share_on_attack']:.0%} on an attack; offset {imp['offset']:+.2f} s; "
                     f"{imp.get('shortened', 0)} shortened to where the stem goes quiet"
                     + (f"; {imp['outside']} fall outside the audio, left out" if imp.get("outside") else "")
@@ -2022,9 +2091,9 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 **({"only": opts.only} if opts.only else {}),
                 **({"sustained": True} if opts.sustained else {}),
                 **({"bpm_set": True} if opts.bpm else {}),
-                **({"notes_from": Path(opts.notes_from).name} if opts.notes_from else {}),
+                **({"notes_from": Path(nf_file).name} if nf_file and not sec_file else {}),
                 **({"sections_from": sections_info} if sections_info else {}),
-                **({"notes_track": opts.notes_track} if opts.notes_track else {}),
+                **({"notes_track": nf_track} if nf_track else {}),
                 **({"five_string": opts.five_string} if opts.five_string != "auto" else {}),
                 **({"parts": opts.parts} if opts.parts and opts.parts.strip().lower() != "auto" else {}),
                 **{k: str(v) for k, v in (opts.meta or {}).items() if v and k in ("artist", "title", "album", "year")},
@@ -2155,6 +2224,30 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                                            "the worst bars of this song." if rel else ""))
                 except Exception as e:  # noqa: BLE001
                     res.warnings.append(f"Review not done: {e}")
+            if opts.drums_check and stem == "bass" and payload["notes"]:
+                drums_y, drums_sr = stems_audio.get("drums"), sr
+                if drums_y is None and opts.skip_separation:        # a result folder: its drums stem, if kept
+                    dpath = next((out / f"drums.{e}" for e in ("wav", "flac") if (out / f"drums.{e}").is_file()),
+                                 None)
+                    if dpath is not None:
+                        drums_y, drums_sr = load_audio(dpath, 22050, channels=1)[0], 22050
+                if drums_y is not None:
+                    sub(0.995, "review", "Comparing the bass with the drums…")
+                    try:
+                        dc = _sibling("drumcheck")
+                        kick, hits = dc.drum_onsets(drums_y, drums_sr)
+                        adv = _sibling("rsexport").ADVANCE_S      # the notes as the XML places them
+                        c = dc.check([n["t"] - adv for n in payload["notes"]], kick, hits, beats)
+                        payload["drums_check"] = {k: v for k, v in c.items() if k != "away"} | \
+                            {"away": len(c["away"])}
+                        line, _warn = dc.verdict(c)
+                        res.warnings.append(line)
+                        if stem in res.review:
+                            rp = out / res.review[stem]
+                            rp.write_text(rp.read_text(encoding="utf-8") + dc.report(c, opts.rs_shift),
+                                          encoding="utf-8")
+                    except Exception as e:  # noqa: BLE001 — a check, never fail the job
+                        res.warnings.append(f"Bass vs drums not compared: {e}")
             if opts.suggest and stem == "bass" and payload["notes"]:
                 try:
                     sg = _sibling("suggest")
@@ -2173,6 +2266,13 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                                           encoding="utf-8")
                 except Exception as e:  # noqa: BLE001 — hints are extras
                     res.warnings.append(f"Option hints not computed: {e}")
+            if lead and opts.gp_export and tab_tuning is not None and payload["notes"] \
+                    and "parts_auto" not in payload:
+                sub(0.99, "tab", "Finding the song parts (Guitar Pro examples)…")
+                try:            # the song's parts on the lead's bars: guitar.examples.gp5
+                    payload["parts_auto"] = auto_parts(mix_mono, sr, payload)
+                except Exception as e:  # noqa: BLE001 — an extra
+                    log.debug("song parts for the lead: %s", e)
             notes_path = out / f"{stem}.notes.json"
             notes_path.write_text(json.dumps(payload), encoding="utf-8")
             res.notes[stem] = notes_path.name
@@ -2190,9 +2290,9 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     res.warnings.extend(xml_warns)
                 except Exception as e:  # noqa: BLE001 — never fail the job over the extra file
                     res.warnings.append(f"Rocksmith XML not written: {e}")
-            if opts.gp_export and tab_tuning is not None and notes and stem == "bass":
+            if opts.gp_export and tab_tuning is not None and notes and (stem == "bass" or lead):
                 files, gwarns = write_gp_files(out, payload, opts.rs_shift, opts.meta)
-                res.gp.update(files)
+                res.gp.update({(f"lead_{k}" if lead else k): v for k, v in files.items()})
                 res.warnings.extend(gwarns)
             if not notes:
                 res.warnings.append(f"No notes detected in the {stem} stem.")
@@ -2384,6 +2484,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead", action="store_true",
                    help="also a Lead arrangement (lead_RS2.xml) from the guitar stem, one note at a time — for "
                         "solo lines, not chords (models with a guitar stem: htdemucs_6s, roformer)")
+    p.add_argument("--lead-notes-from", metavar="FILE",
+                   help="the lead guitar's notes from a Guitar Pro tab (or MIDI / MusicXML) of the whole song, "
+                        "lined up with the guitar stem like --notes-from (implies --lead); on a result folder "
+                        "only the guitar stem is transcribed again")
+    p.add_argument("--lead-sections-from", metavar="FILE.gp5",
+                   help="Guitar Pro tab with ONE example of each part of the lead guitar, each at a marker "
+                        "(intro, verse, solo…) — found in the song by the guitar stem, like --sections-from "
+                        "(implies --lead). guitar.examples.gp5 from an earlier run is a starting point")
+    p.add_argument("--lead-track", metavar="N|NAME",
+                   help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
+                        "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--no-drums-check", dest="drums_check", action="store_false",
+                   help="don't compare the bass attacks with the drums stem (bass.review.txt)")
     p.add_argument("--charter", default="",
                    help="your charter name for the DLC Builder project (author, DLC key), e.g. ALSRC "
                         "(stems2midi.ini: charter = ALSRC)")
@@ -2503,6 +2616,54 @@ def main(argv: list[str] | None = None) -> int:
             build_parser().error(f"--sections-from: no file {args.sections_from}")
         if Path(args.sections_from).suffix.lower() not in _sibling("notesimport").GP_EXTS:
             build_parser().error("--sections-from: a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp)")
+    for opt, val in (("--lead-sections-from", args.lead_sections_from), ("--lead-notes-from", args.lead_notes_from)):
+        if not val:
+            continue
+        if args.lead_sections_from and args.lead_notes_from:
+            build_parser().error("--lead-sections-from and --lead-notes-from: use one of them")
+        if not Path(val).is_file():
+            build_parser().error(f"{opt}: no file {val}")
+        ni_mod = _sibling("notesimport")
+        if Path(val).suffix.lower() not in (ni_mod.GP_EXTS if opt == "--lead-sections-from" else ni_mod.EXTS):
+            build_parser().error(f"{opt}: " + ("a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp)"
+                                               if opt == "--lead-sections-from" else
+                                               "use Guitar Pro (.gp3/.gp4/.gp5/.gpx/.gp), MIDI or MusicXML"))
+        args.lead = True
+    lead_file = args.lead_sections_from or args.lead_notes_from
+    if lead_file and src.is_dir():
+        # a result folder + the lead guitar's tab: transcribe its guitar stem again
+        # (no new separation), on the beats and parts the bass got
+        if args.notes_from or args.sections_from:
+            build_parser().error("on a result folder, give the bass file and the lead file in two runs")
+        stem = next((src / f"guitar.{e}" for e in ("wav", "flac") if (src / f"guitar.{e}").is_file()), None)
+        if stem is None:
+            build_parser().error(f"{'--lead-sections-from' if args.lead_sections_from else '--lead-notes-from'}: "
+                                 f"no guitar.wav / guitar.flac in {src} (run the song with --lead first)")
+        old = {}
+        for nj_name in ("bass.notes.json", "guitar.notes.json"):
+            try:
+                old = json.loads((src / nj_name).read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                continue
+        guess = name_meta(old.get("source") or src.name.removesuffix("_stems"), src)
+        for k in ("artist", "title", "album", "year"):
+            if not meta.get(k):
+                meta[k] = str(old.get(k) or guess.get(k) or "")
+        if not args.parts and old.get("parts"):
+            args.parts = str(old["parts"])
+            print(f"Song parts from the earlier result: {args.parts}")
+        if not args.bpm and old.get("bpm_set") and old.get("bpm"):
+            args.bpm = float(old["bpm"])
+            print(f"Tempo as in the earlier result: {args.bpm:g} BPM")
+        if not args.bpm and len(old.get("beats") or []) > 1:
+            reuse_beats = list(old["beats"])
+            reuse_downs = list(old.get("downbeats") or []) or None
+            print(f"Beats from the earlier result ({len(reuse_beats)}; --bpm to set the tempo instead)")
+        args.out = args.out or str(src)
+        args.skip_separation = True
+        args.input = str(stem)
+        src = stem
     if args.notes_from:
         if not Path(args.notes_from).is_file():
             build_parser().error(f"--notes-from: no file {args.notes_from}")
@@ -2688,10 +2849,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Rocksmith XML (lead): {lx}")
             except (OSError, ValueError, RuntimeError) as e:
                 print(f"warning: lead XML not written: {e}")
-        if _truthy(args.gp_export) and (folder / "bass.notes.json").is_file():
+        for nj_name in ("bass.notes.json", "guitar.notes.json"):
+            if not (_truthy(args.gp_export) and (folder / nj_name).is_file()):
+                continue
             try:
-                pl = json.loads((folder / "bass.notes.json").read_text(encoding="utf-8"))
-                if pl.get("tuning"):
+                pl = json.loads((folder / nj_name).read_text(encoding="utf-8"))
+                if pl.get("tuning") and (nj_name.startswith("bass") or pl.get("arrangement") == "Lead"):
                     _files, gw = write_gp_files(folder, pl, shift, meta)
                     for w in gw:
                         print(w)
@@ -2736,7 +2899,7 @@ def main(argv: list[str] | None = None) -> int:
             midi = midi + ("guitar",)
         if "guitar" not in stems_out and "all" not in stems_out:
             stems_out = stems_out + ("guitar",)
-        if args.model in ("htdemucs", "htdemucs_ft"):
+        if args.model in ("htdemucs", "htdemucs_ft") and not args.skip_separation:
             build_parser().error(f"--lead needs a model with a guitar stem (htdemucs_6s or roformer), not {args.model}")
     opts = Options(
         model=args.model, device=args.device, stems=stems_out, backing=args.backing,
@@ -2756,6 +2919,8 @@ def main(argv: list[str] | None = None) -> int:
         feedpak=_truthy(args.feedpak), feedpak_dir=str(args.feedpak_dir or "").strip(),
         tone=str(args.tone or "").strip(),
         fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
+        lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
+        lead_track=args.lead_track, drums_check=args.drums_check,
     )
 
     last = {"pct": -1}

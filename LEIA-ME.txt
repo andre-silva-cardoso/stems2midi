@@ -188,6 +188,18 @@ GUITARRA LEAD (experimental):  --lead
   linhas de uma nota; acordes saem só com a nota mais forte.
 • Precisa de um modelo com stem de guitarra: htdemucs_6s ou roformer. Com --skip-separation
   o ficheiro dado é tomado como o stem da guitarra.
+• Lead a partir de um Guitar Pro (como no baixo; ambas ligam o --lead):
+    --lead-sections-from exemplos.gp5   um exemplo de cada parte, cada um num marcador
+                                        (intro, verse, solo…), procurado na música pelo
+                                        stem da guitarra
+    --lead-notes-from tab.gp5           a parte toda, alinhada com o stem da guitarra
+    --lead-track N|NOME                 a pista (por omissão: uma com "lead"/"solo" no nome,
+                                        senão a primeira guitarra)
+  Guarda cordas, trastes e afinação (E♭, Drop D…); num acorde fica a nota mais aguda (o XML
+  Lead só tem notas simples). Cada lead escreve também guitar.gp5 e guitar.examples.gp5.
+  Na pasta do resultado só o guitar.wav é transcrito outra vez (com as batidas e partes do
+  baixo):  stems2midi.bat "<música>_stems" --lead-sections-from guitar.examples.gp5
+  No FeedBack: marque "also a Lead arrangement" e escolha o ficheiro.
 
 NOMES DOS FICHEIROS
 • Artista e título vêm do nome do ficheiro "Artista - Título.mp3". O que os separadores na web
@@ -268,6 +280,11 @@ REVISÃO (compassos a verificar)
 • No FeedBack: faixas vermelhas/amarelas no piano roll e a lista "Bars to review"
   por baixo (clique num compasso para o ouvir).
 • Para não fazer: --no-review
+• Baixo vs bateria: o bass.review.txt (e um aviso) diz também quantas notas do baixo
+  começam com o bombo e a que distância (mediana). Mais de 20 ms sempre para o mesmo lado
+  dá um aviso com o desvio que o anularia (--shift); ±15 ms é a precisão. Lista ainda as
+  notas longe de toda a bateria e da grelha (muitas vezes restos da separação). Nada é
+  mudado. Numa pasta de resultado só se houver drums.wav. Para não fazer: --no-drums-check
 
 LETRA (UltraStar Creator / EOF / Rocksmith)
 • Cole a letra no campo "Lyrics" antes de começar (ou depois, por baixo do resultado), ou:

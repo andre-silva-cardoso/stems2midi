@@ -142,6 +142,15 @@
                   placeholder="One sung line per line, every repeat written out (no [Chorus] x2). Syllables are split automatically, or mark them yourself: un-faith-ful" title="Lined up with the vocals stem: you get vocals.ultrastar.txt (open in UltraStar Creator to fine-tune, or import in EOF: File → Import → Lyrics) and vocals_RS2.xml (Rocksmith vocals for DLC Builder). Times follow lead_silence like the bass XML."></textarea>
         <label class="s2m-small s2m-dim" title="Looks up the album art (iTunes, Cover Art Archive → cover.jpg) and the lyrics (LRCLIB → lyrics.txt, lined up with the vocals when the box above is empty) by artist and title from the file name ('Artist - Title.mp3'). Also fills album and year. Files already in the result folder are kept."><input type="checkbox" id="s2m-fetch"> look up album art and lyrics on the web</label>
         <label class="s2m-small s2m-dim" title="Also a Lead arrangement (lead_RS2.xml) from the guitar stem, one note at a time: for solo lines, not chords. Needs a model with a guitar stem (htdemucs_6s or BS-RoFormer)."><input type="checkbox" id="s2m-lead"> also a Lead arrangement from the guitar (solo lines)</label>
+        <div id="s2m-lead-box" hidden>
+          <select id="s2m-lead-use" class="s2m-input s2m-inline" style="margin:.3em 0" title="How to use the lead guitar's Guitar Pro tab">
+            <option value="sections" title="ONE example of each part, each at a marker (intro, verse, solo…): found in the song by the guitar stem and used wherever it is played; guitar.examples.gp5 from an earlier run is a starting point">lead tab: one example of each part</option>
+            <option value="all" title="The whole lead part, lined up with the guitar stem (tempo, half/double time and drift included)">lead tab: the whole song</option>
+          </select>
+          <input id="s2m-lead-file" class="s2m-input" type="file" accept=".gp3,.gp4,.gp5,.gpx,.gp,.mid,.midi,.musicxml,.xml,.mxl"
+                 title="Guitar Pro tab of the lead guitar (optional): strings, frets and tuning are kept; chords keep their top note (the Lead XML has single notes).">
+          <input id="s2m-lead-track" class="s2m-input" type="text" spellcheck="false" placeholder="Guitar Pro track (number or name; empty = a lead/solo track, else the first guitar)">
+        </div>
       </div>
       <div>
         <label class="s2m-label" for="s2m-charter">Charter name (DLC Builder project)</label>

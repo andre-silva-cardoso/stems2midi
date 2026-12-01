@@ -241,6 +241,12 @@ async function submit() {
     fd.append('lyrics', $('#s2m-lyrics').value);
     fd.append('fetch_meta', $('#s2m-fetch').checked ? 'true' : 'false');
     fd.append('lead', $('#s2m-lead').checked ? 'true' : 'false');
+    const lf = $('#s2m-lead').checked ? $('#s2m-lead-file').files[0] : null;
+    if (lf) {
+        fd.append('lead_notes_file', lf, lf.name);
+        fd.append('lead_notes_use', $('#s2m-lead-use').value);
+        fd.append('lead_track', $('#s2m-lead-track').value.trim());
+    }
     fd.append('charter', $('#s2m-charter').value.trim());
     fd.append('tone', $('#s2m-tone').value.trim());
     fd.append('language', $('#s2m-language').value);
@@ -255,6 +261,7 @@ async function submit() {
         $('#s2m-file').value = '';
         $('#s2m-lyrics').value = '';          // lyrics and notes belong to that song
         $('#s2m-notes-file').value = '';
+        $('#s2m-lead-file').value = '';
         $('#s2m-only').value = '';
         await loadJobs();
     } catch (e) {
@@ -898,6 +905,9 @@ function bind() {
         } catch (e) { /* surfaced by the status refresh */ }
         await loadStatus(false);
         schedulePoll();
+    });
+    $('#s2m-lead').addEventListener('change', () => {
+        $('#s2m-lead-box').hidden = !$('#s2m-lead').checked;
     });
     $('#s2m-notes-use').addEventListener('change', () => {
         $('#s2m-notes-bars').hidden = $('#s2m-notes-use').value !== 'bars';

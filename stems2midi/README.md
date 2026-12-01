@@ -621,6 +621,31 @@ Where to see it:
 
 `--no-review` skips it (it takes a few seconds).
 
+### Bass vs drums (`drumcheck.py`)
+
+When the separation gives a drums stem (every model does; in a result folder
+only if `drums.wav` was kept), the bass notes — where the XML places them —
+are compared with the drums. Nothing is moved; it's a check:
+
+* **with the kick** — how many notes start with a kick drum hit (±60 ms) and
+  the median distance to it. The kick's attack is taken where its envelope
+  (30–150 Hz, zero-phase filter) reaches half of the hit — the STFT onset
+  curve puts a kick ~50 ms late. A constant offset over 20 ms gets a warning
+  ("the attacks may be detected late, or the bassist plays behind the beat")
+  with the shift that would cancel it; ±15 ms is the precision of the check.
+  On *Canção de Engate* (drums taken from the backing track, so approximate)
+  the bass stem's own attacks sit +3 ms from the kick and the notes as
+  exported +5 ms — the export's 15 ms advance (`ADVANCE_S`, fitted on hand
+  charts) checked against the drums.
+* **away from the drums** — notes that start more than 50 ms from every drum
+  hit *and* more than 40 ms off the 1/16 grid: often separation leftovers or a
+  misplaced attack, listed (time in the song / in EOF) to listen to. When they
+  are more than 10 % of the notes (a busy, syncopated part, or the beats are
+  off) they are only counted.
+
+The line goes to the warnings and the block to `bass.review.txt`;
+`notes.json` → `drums_check`. `--no-drums-check` turns it off.
+
 ## Lyrics → UltraStar Creator / EOF / Rocksmith (`lyrics.py`)
 
 Give the lyrics as plain text — **one sung line per line, every repeat written
@@ -754,6 +779,37 @@ Needs a model with a guitar stem (htdemucs_6s, roformer); with
 `--skip-separation` the input is taken as the guitar stem. Plutónio *Meu
 Deus* (BS-RoFormer guitar stem): 474 notes, 85 % on an attack of the stem,
 pitch classes in the song's key. Re-running on the folder rewrites it.
+
+### The lead from a Guitar Pro tab (`--lead-sections-from`, `--lead-notes-from`)
+
+The same two ways as the bass, on the guitar stem (both imply `--lead`):
+
+* `--lead-sections-from FILE.gp5` — **one example of each part**, each at a
+  marker (intro, verse, solo…), found in the song beat by beat by the guitar
+  stem's attacks and pitches (`gpsections.py`) and used wherever it is played;
+  elsewhere the built-in transcription stays. The markers become the sections
+  when none are given (`--parts`, or the bass's in a result folder).
+* `--lead-notes-from FILE` — the whole lead part (Guitar Pro, MIDI or
+  MusicXML) lined up with the guitar stem like `--notes-from`.
+* `--lead-track N|NAME` — the track (default: a track named lead/solo, else
+  the first 6–8-string non-bass, non-drum track; `--track` stays the bass's).
+
+A 6-string tab keeps its strings, frets and tuning (E♭ standard, Drop D…: the
+Lead XML gets the offsets); a chord keeps its top note (the Lead XML has
+single notes). Every lead run also writes **`guitar.gp5`** and
+**`guitar.examples.gp5`** (one example per part, on the song parts found in
+the audio — bars where the guitar plays first), like `bass.gp5`. On a result
+folder only `guitar.wav` is transcribed again, on the beats and parts the
+bass got:
+
+    stems2midi "Song_stems" --lead-sections-from guitar.examples.gp5
+
+On the plugin screen: tick *also a Lead arrangement*, then choose the tab and
+*one example of each part* / *the whole song*. Tried on Klepht *Por Uma
+Noite* (Songsterr tab, E♭, 5 tracks): the lead track was picked, its 349
+notes lined up with the guitar stem (68 % on an attack — that stem also holds
+the acoustic rhythm guitar). The guitar stem mixes rhythm and lead, and
+htdemucs_6s's is weak: use roformer.
 
 ## The transcription in Guitar Pro (`gpexport.py`)
 

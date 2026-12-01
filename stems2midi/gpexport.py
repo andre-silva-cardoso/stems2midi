@@ -8,6 +8,9 @@
 * ``bass.examples.gp5`` — one example of each part (the bars the review
   trusts most), each starting at a marker with the part's name: fix those few
   bars and give the file back with ``--sections-from``.
+* ``guitar.gp5`` / ``guitar.examples.gp5`` — the same for the Lead
+  arrangement (``--lead``), given back with ``--lead-notes-from`` /
+  ``--lead-sections-from``.
 
 Positions are rounded to 1/16 notes. Needs PyGuitarPro (installed with the
 engine for --notes-from).
@@ -98,7 +101,7 @@ def bar_tempos(beat_t: np.ndarray, downs: dict, meter: int = 4) -> dict:
 
 
 def build_song(bars: list[int], grid_notes: dict, tempos: dict, tuning: list[int], markers: dict | None = None,
-               meta: dict | None = None, meter: int = 4, follow_tempo: bool = True):
+               meta: dict | None = None, meter: int = 4, follow_tempo: bool = True, lead: bool = False):
     """A PyGuitarPro Song with ``bars`` (XML bar numbers, in this order)."""
     import guitarpro as gp
     meta = meta or {}
@@ -110,9 +113,9 @@ def build_song(bars: list[int], grid_notes: dict, tempos: dict, tuning: list[int
     first_tempo = int(round(tempos.get(bars[0], 120.0))) if bars else 120
     song.tempo = max(30, min(300, first_tempo))
     track = song.tracks[0]
-    track.name = "Bass"
+    track.name = "Lead guitar" if lead else "Bass"
     track.strings = [gp.GuitarString(number=i + 1, value=int(p)) for i, p in enumerate(sorted(tuning, reverse=True))]
-    track.channel.instrument = 33                       # electric bass (finger)
+    track.channel.instrument = 29 if lead else 33       # overdriven guitar / electric bass (finger)
     track.fretCount = 24
     ns = len(tuning)
     song.measureHeaders = []
@@ -195,7 +198,8 @@ def export(path, payload: dict, beat_map: list[tuple[float, int]], shift: float 
     if bars is None:
         last = max(downs.values()) if downs else 1
         bars = list(range(1, last + 1))
-    song = build_song(bars, grid_notes, tempos, tuning, markers, meta, meter)
+    song = build_song(bars, grid_notes, tempos, tuning, markers, meta, meter,
+                      lead=payload.get("arrangement") == "Lead")
     gp.write(song, str(path))
     placed = sum(len(grid_notes.get(b, [])) for b in bars)
     return {"bars": len(bars), "notes": placed, "dropped": len(notes) - sum(len(v) for v in grid_notes.values())}

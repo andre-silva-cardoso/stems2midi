@@ -107,7 +107,7 @@ def test_pipeline_sections_from(tmp_path, monkeypatch):
     raw, info = _gp()
     info.update({"track": "Bass", "track_no": 1, "tracks": ["1 Bass (bass)"], "tuning": [28, 33, 38, 43],
                  "octave": 0, "muted": 0, "capo": 0, "repeats_once": False})
-    monkeypatch.setattr(s2m._sibling("notesimport"), "read_gp", lambda p, t=None: (raw, info))
+    monkeypatch.setattr(s2m._sibling("notesimport"), "read_gp", lambda p, t=None, kind="bass": (raw, info))
     res = s2m.run_pipeline(src, tmp_path / "out", s2m.Options(skip_separation=True, bpm=118.0, review=False,
                                                               suggest=False, dlc_project=False,
                                                               sections_from=str(gp)))

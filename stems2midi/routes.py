@@ -112,6 +112,8 @@ def parse_options(form: dict) -> dict:
         "language": _language(form.get("language")),
         "fetch_meta": str(form.get("fetch_meta", "")).lower() in ("1", "true", "on", "yes"),
         "lead": str(form.get("lead", "")).lower() in ("1", "true", "on", "yes"),
+        "lead_notes_use": "all" if str(form.get("lead_notes_use", "")).strip().lower() == "all" else "sections",
+        "lead_track": clean_text(form.get("lead_track"), 60),
         "charter": _charter(form.get("charter")),
         "tone": re.sub(r"[^\w .()'&-]+", "", clean_text(form.get("tone"), 120)).strip(),
     }
@@ -272,6 +274,11 @@ def build_command(python: str, input_path: Path, out_dir: Path, opts: dict) -> l
         cmd.append("--fetch-meta")
     if opts.get("lead"):
         cmd.append("--lead")
+        if opts.get("lead_notes_from"):
+            cmd.append(("--lead-notes-from=" if opts.get("lead_notes_use") == "all" else "--lead-sections-from=")
+                       + opts["lead_notes_from"])
+            if opts.get("lead_track"):
+                cmd.append(f"--lead-track={opts['lead_track']}")
     if opts.get("charter"):
         cmd.append(f"--charter={opts['charter']}")
     if opts.get("tone"):
@@ -745,6 +752,23 @@ def setup(app, context):
             npath.write_bytes(data)
             opts["notes_from"] = str(npath)
             opts["notes_from_name"] = clean_text(Path(nf.filename).name)
+        lnf = form.get("lead_notes_file")
+        if opts.get("lead") and lnf is not None and hasattr(lnf, "read") and getattr(lnf, "filename", ""):
+            l_ext = Path(lnf.filename).suffix.lower()
+            gp_exts = (".gp3", ".gp4", ".gp5", ".gpx", ".gp")
+            if l_ext not in (gp_exts if opts.get("lead_notes_use") == "sections" else NOTES_EXTS):
+                shutil.rmtree(jdir, ignore_errors=True)
+                return JSONResponse({"error": "Lead tab: use a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp)"
+                                     + (" with markers" if opts.get("lead_notes_use") == "sections"
+                                        else ", MIDI or MusicXML")}, 400)
+            ldata = await lnf.read(MAX_NOTES_FILE + 1)
+            if len(ldata) > MAX_NOTES_FILE:
+                shutil.rmtree(jdir, ignore_errors=True)
+                return JSONResponse({"error": "Lead tab too large"}, 413)
+            lpath_ = jdir / ("lead_notes_from" + l_ext)
+            lpath_.write_bytes(ldata)
+            opts["lead_notes_from"] = str(lpath_)
+            opts["lead_notes_from_name"] = clean_text(Path(lnf.filename).name)
         if opts.get("lyrics"):
             lpath = jdir / LYRICS_FILE
             lpath.write_text(opts["lyrics"], encoding="utf-8")
