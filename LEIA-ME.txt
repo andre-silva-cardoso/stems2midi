@@ -385,8 +385,10 @@ PROBLEMAS
   fica sempre vazia. Volte a correr na pasta do resultado (ou o XML do lead / baixo) para o
   refazer. Se a música tem notas logo na primeira batida, dê-lhe silêncio inicial
   (lead_silence = 5 no stems2midi.ini, ou --shift 5).
-• Uma nota repetida muito rápida que não se ouve (a mesma nota duas vezes a poucos ms): desde a
-  1.7.1 passa a ser uma só (era o ruído da palheta / do traste antes da nota).
+• Uma nota repetida muito rápida que não se ouve (a mesma nota duas vezes a menos de 0,15 s):
+  desde a 1.7.2, quando só uma delas é um ataque no stem, fica só essa (a outra era o fim da
+  nota anterior ou ruído do dedo / palheta logo antes do ataque). Repetições a sério (cada uma
+  com o seu ataque) ficam.
 • Reinstalar do zero: INSTALAR.bat -Force
 • Desinstalar: apague esta pasta (e o atalho). A variável STEMS2MIDI_PYTHON pode ser removida em
   Definições → Sistema → Acerca de → Definições avançadas → Variáveis de ambiente.

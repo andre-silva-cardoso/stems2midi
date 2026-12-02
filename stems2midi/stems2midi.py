@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.7.1"
+__version__ = "1.7.2"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -1067,16 +1067,43 @@ def merge_weak_repeats(notes: list[Note], onset_env: np.ndarray, hop_s: float,
     return out
 
 
-DOUBLE_MAX_S = 0.08          # same note twice within this (and < 0.6 of a 1/16): one attack heard twice
+DOUBLE_MAX_S = 0.08          # same note twice within this (and < 0.6 of a 1/16): one sound cut in two
+PAIR_MAX_S = 0.15            # same note twice within this: if only one of them is an attack, it's one note
+ATTACK_DB = 6.0              # an attack: the bass's low band rises this much …
+NO_ATTACK_DB = 3.0           # … no attack: under this,
+QUIET_DB = 8.0               # or the bass this much quieter there than right after the other
 
 
-def merge_double_attacks(notes: list[Note], beats=None, bpm: float = 0.0,
-                         max_gap: float = DOUBLE_MAX_S) -> tuple[list[Note], int]:
-    """The same note started twice a few tens of ms apart (a 1/32 or less at
-    the song's tempo) is one attack heard twice — the pick / fret noise just
-    before the note, or a wobble right after it. Kept: the start nearer the
-    beat grid (1/16), else the later one (the earlier is usually the noise).
-    Returns (notes, merged)."""
+def low_band_db(y: np.ndarray, sr: int) -> tuple[np.ndarray, float]:
+    """(level of the bass's low band 30–400 Hz in dB, seconds per frame)."""
+    import librosa
+    y = np.asarray(y, np.float32)
+    if y.ndim > 1:
+        y = y.mean(axis=0)
+    if sr != 11025:
+        y = librosa.resample(y, orig_sr=sr, target_sr=11025)
+    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=32))
+    f = librosa.fft_frequencies(sr=11025, n_fft=1024)
+    return librosa.amplitude_to_db(S[(f >= 30) & (f < 400)].sum(axis=0) + 1e-6), 32 / 11025
+
+
+def merge_double_attacks(notes: list[Note], beats=None, bpm: float = 0.0, y=None, sr: int = 0,
+                         max_gap: float = DOUBLE_MAX_S, pair_gap: float = PAIR_MAX_S) -> tuple[list[Note], int]:
+    """The same note started twice a few tens of ms apart:
+
+    * with the stem ``y``: within 0.15 s, when only one of the two starts is an
+      attack (the bass's 30–400 Hz band rises ≥ 6 dB there; < 3 dB at the
+      other, or the other ≥ 8 dB quieter before it), the other start goes — it sat in the dip before the attack
+      (the end of the previous note, finger / pick / fret noise) or in the
+      middle of the held note (a later start only under 3/4 of a 1/16: a
+      re-pick of a ringing string may not show a rise);
+    * one sound cut in two (up to 80 ms and 0.6 of a 1/16, a 1/32 or less):
+      merged — from the first start with the stem, else the start nearer the
+      1/16 grid (else the later one).
+
+    Real fast repeats (each with its own attack, or neither showing one) stay.
+    GNR "Sangue Oculto" / "Sub 16" / "Dunas": the fake starts sat in the dip
+    before the attack or in the held note. Returns (notes, changed)."""
     if len(notes) < 2:
         return notes, 0
     b = np.asarray(beats if beats is not None else [], float)
@@ -1088,21 +1115,49 @@ def merge_double_attacks(notes: list[Note], beats=None, bpm: float = 0.0,
         post = np.arange(b[-1] + step, notes[-1].end + step, step)
         bb = np.concatenate([pre, b, post])
         grid = np.sort(np.concatenate([bb] + [bb[:-1] + k * np.diff(bb) for k in (0.25, 0.5, 0.75)]))
+    env, fs = (low_band_db(y, sr) if y is not None and sr else (None, 0.0))
 
     def off(t):
         return float(np.min(np.abs(grid - t))) if grid is not None and len(grid) else 0.0
+
+    def attack(t):
+        i = int(t / fs)
+        after = env[max(0, i - int(0.01 / fs)):min(len(env), i + int(0.05 / fs) + 1)]
+        before = env[max(0, i - int(0.05 / fs)):min(len(env), i + int(0.01 / fs) + 1)]
+        return float(after.max() - before.min()) if len(after) and len(before) else 0.0
+
+    def quieter(t_quiet, dur, t_loud):
+        i = int(t_quiet / fs)
+        q = env[min(i, len(env) - 1):min(len(env), max(i + 1, int((t_quiet + dur) / fs) + 1))]
+        j = int(t_loud / fs)
+        loud = env[min(j, len(env) - 1):min(len(env), j + int(0.06 / fs) + 1)]
+        return float(loud.max() - np.median(q)) if len(q) and len(loud) else 0.0
     out: list[Note] = []
-    merged = 0
+    changed = 0
     for n in sorted(notes, key=lambda x: x.start):
-        if out and n.pitch == out[-1].pitch and 0 < n.start - out[-1].start < lim:
+        if out and n.pitch == out[-1].pitch:
             a = out[-1]
-            keep_first = grid is not None and off(a.start) + 0.01 < off(n.start)
-            base = a if keep_first else n
-            out[-1] = replace(base, start=base.start, end=max(a.end, n.end), velocity=max(a.velocity, n.velocity))
-            merged += 1
-            continue
+            g = n.start - a.start
+            if env is not None and 0 < g < pair_gap:
+                ka, kn = attack(a.start), attack(n.start)
+                if kn >= ATTACK_DB and (ka < NO_ATTACK_DB or quieter(a.start, min(0.04, 0.6 * g), n.start)
+                                        >= QUIET_DB):                  # the first start was no attack
+                    out[-1] = n
+                    changed += 1
+                    continue
+                if ka >= ATTACK_DB and kn < NO_ATTACK_DB and g < 0.75 * step / 4:
+                    # the second wasn't (faster than a 1/16: a re-pick on a ringing string may not rise)
+                    out[-1] = replace(a, end=max(a.end, n.end), velocity=max(a.velocity, n.velocity))
+                    changed += 1
+                    continue
+            if 0 < g < lim:
+                keep_first = env is not None or (grid is not None and off(a.start) + 0.01 < off(n.start))
+                base = a if keep_first else n
+                out[-1] = replace(base, end=max(a.end, n.end), velocity=max(a.velocity, n.velocity))
+                changed += 1
+                continue
         out.append(n)
-    return out, merged
+    return out, changed
 
 
 def make_monophonic(notes: list[Note], prefer: str = "low") -> list[Note]:
@@ -1995,10 +2050,11 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             sub(0.0, "transcribe", f"Transcribing with {engine}…")
 
             def no_doubles(ns, _stem=stem):
-                ns, k = merge_double_attacks(ns, beats, bpm)
+                ns, k = merge_double_attacks(ns, beats, bpm, stems_audio[_stem], sr)
                 if k:
-                    res.warnings.append(f"[{_stem}] {k} note(s) heard twice in a row a few ms apart (one attack, "
-                                        "pick / fret noise) merged into one.")
+                    res.warnings.append(f"[{_stem}] {k} repeated note(s) without an attack of their own (noise "
+                                        "just before the attack, or one sound cut in two) merged into the "
+                                        "real one.")
                 return ns
             # a Guitar Pro / MIDI / MusicXML file for this stem: bass (--sections-from /
             # --notes-from) or the lead guitar (--lead-sections-from / --lead-notes-from)

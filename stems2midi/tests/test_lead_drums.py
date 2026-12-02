@@ -239,3 +239,25 @@ def test_first_note_in_the_first_bar_gets_a_count(tmp_path):
     assert rx.first_phrase_notes(xml) == 0 and 'name="COUNT"' in xml
     xml, warns = _xml_with_first_note(tmp_path, 0.26, 0.0)      # on the very first beat: no room
     assert rx.first_phrase_notes(xml) >= 1 and any("first phrase" in w for w in warns)
+
+
+def test_fake_start_before_an_attack_goes_real_repeats_stay():
+    import stems2midi as s2m
+    N = s2m.Note
+    sr = 22050
+    y = np.zeros(int(4 * sr), np.float32)
+
+    def pluck(t0, dur, amp, f0=55.0):
+        t = np.arange(int(dur * sr)) / sr
+        i = int(t0 * sr)
+        y[i:i + len(t)] += (amp * np.sin(2 * np.pi * f0 * t) * np.exp(-t * 2)).astype(np.float32)
+    pluck(0.5, 0.45, 0.02)          # the bass barely sounding (end of a note, bleed) …
+    pluck(1.0, 0.8, 0.6)            # … then the attack 100 ms after the fake start below
+    pluck(2.5, 0.75, 0.6)           # a re-pick 120 ms later on the ringing string: no rise, but a 1/16
+    pluck(3.4, 0.5, 0.6)            # held note with a fake start 60 ms in
+    ns = [N(start=0.9, end=1.0, pitch=33), N(start=1.0, end=1.7, pitch=33),
+          N(start=2.5, end=2.62, pitch=33), N(start=2.62, end=3.2, pitch=33),
+          N(start=3.4, end=3.46, pitch=33), N(start=3.46, end=3.9, pitch=33)]
+    out, k = s2m.merge_double_attacks(ns, None, 125.0, y, sr)    # 1/16 = 120 ms
+    assert k == 2 and [round(n.start, 2) for n in out] == [1.0, 2.5, 2.62, 3.4]
+    assert out[-1].end == 3.9

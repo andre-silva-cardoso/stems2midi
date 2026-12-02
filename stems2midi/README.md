@@ -198,13 +198,18 @@ a row of short identical notes. Note F1 on 13 charted songs: Delfins
 Relax 0.618 → 0.648, the others within ±0.005 (0.30 merged more but cost up to
 0.013 elsewhere). `STEMS2MIDI_REPEAT_MIN_ATTACK=0` turns it off.
 
-**One attack heard twice** (1.7.1): the same note started twice within 80 ms
-and under 0.6 of a 1/16 at the song's tempo (a 1/32 or faster) is merged into
-one — the pick / fret noise just before the note, or a wobble right after it,
-both with a real onset, so the rule above keeps them. The start kept is the
-one nearer the 1/16 grid, else the later one. In three GNR charts these pairs
-had the second note on the grid (median 9–12 ms off) and the first ~40 ms
-early; 27 / 15 / 5 merged. Notes from a Guitar Pro / MIDI file are left alone.
+**A repeat that isn't one** (1.7.1–1.7.2): the same note started twice within
+0.15 s, when only one of the two starts is an attack in the stem — the bass's
+30–400 Hz band rises ≥ 6 dB there, and < 3 dB at the other (or the other sits
+≥ 8 dB below it) — becomes one note from the real attack. On the GNR stems
+(*Dunas*, *Sangue Oculto*, *Sub 16*) the fake start sat in the dip before the
+attack (the end of the previous note, finger / pick noise: 10–28 dB under
+it), 50–140 ms early, or in the middle of a held note: 69 / 21 / 5 notes out
+of 698 / 603 / 823. A later start is dropped only under 3/4 of a 1/16 (a
+re-pick of a ringing string may not show a rise); repeats where each start
+(or neither) is an attack stay — e.g. the fast 1/16s in *Sub 16* at 3:13.
+Two starts under 80 ms and 0.6 of a 1/16 apart with nothing to choose are
+merged from the first. Notes from a Guitar Pro / MIDI file are left alone.
 
 ## Beats and bar lines (`--beats`, Beat This!)
 
