@@ -24,11 +24,13 @@ The link is remembered: next time just double-click `ATUALIZAR.bat`.
 
 Instructions in Portuguese: [`LEIA-ME.txt`](LEIA-ME.txt). Everything else
 (options, how the transcription works, measurements): [`stems2midi/README.md`](stems2midi/README.md).
+How it is built (processes, pipeline, files, the loop back from FeedBack): [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Layout
 
 | Path | What |
 |---|---|
+| `ARCHITECTURE.md` | how the tool is put together |
 | `INSTALAR.bat`, `ATUALIZAR.bat`, `install.ps1` | Windows installer / updater |
 | `stems2midi.bat`, `lyrics.bat`, `chart_tools.bat` | command-line tools |
 | `stems2midi/` | the tool and FeedBack plugin (`plugin.json`, `routes.py`, `screen.*`) |
