@@ -346,6 +346,9 @@ def build(folder: str | Path, meta: dict | None = None, shift: float = 0.0, char
         name = "cover.png" if cover.suffix.lower() == ".png" else "cover.jpg"
         files[name] = cover
         manifest["cover"] = name
+    # where it came from: marks made while playing it in FeedBack go back to this folder (marks.py)
+    files["stems2midi.json"] = json.dumps({"tool": "stems2midi", "folder": str(folder.resolve()),
+                                           "shift": round(float(shift), 3)}, ensure_ascii=False).encode("utf-8")
     files["manifest.yaml"] = _yaml(manifest).encode("utf-8")
 
     out_dir = Path(out_dir) if out_dir else folder

@@ -1039,6 +1039,43 @@ running if you leave the screen. Each result shows:
 
 Jobs and outputs live in `<config>/stems2midi/jobs/` (last 30 kept).
 
+## Marking wrong notes while playing (`marks.py`)
+
+Checking a transcription means playing it; this makes noting what's wrong a
+key press. While any song plays in FeedBack — 2D highway, 3D highway or
+**Tab View** — the plugin adds player keys:
+
+| Key | |
+|---|---|
+| **X** | the note that just went by is wrong (the note ~0.25 s before the key: reaction time) |
+| **N** | a note is missing here |
+| **Z** | undo the last mark |
+| **L** | the list: loop a bar (▶), set a mark as fine (✓), delete it, add a note; *Export* |
+
+A short message confirms each mark (bar, string, fret, note name). With
+FeedBack's note detection on, the notes you miss are collected too and count as
+suspects from 2 plays (the same note missed again and again, while you play
+what you hear, is usually the chart's fault). Marks are kept per song file and
+arrangement in `%APPDATA%\stems2midi\marks\`, so you can play the song
+several times and keep adding; the plugin screen lists every marked song.
+
+**Export** writes `bass.marks.txt` and `bass.marks.json` (`guitar.` for the
+Lead) to the song's stems2midi result folder — bar numbers and times as in EOF,
+the song (MP3) time in brackets — and the bars to redo:
+
+    stems2midi "Song_stems" --notes-from tab.gp5 --use marks
+
+takes just the marked bars from a Guitar Pro tab (`--use marks`). The folder
+is known from the `.feedpak` (stems2midi writes `stems2midi.json` in it: the
+folder and the EOF lead-in); for a `.psarc` from DLC Builder, by artist and
+title among the folders stems2midi has written (`folders.json`). When none
+matches, export shows the list to copy.
+
+Tab View is a separate FeedBack plugin (bundled with the desktop app; Plugins
+→ turn it on). If it's missing, `ATUALIZAR.bat -TabView` installs it from
+github.com/mattromano/feedBack-plugin-tabview. It shows `.feedpak` songs
+only — the package stems2midi writes for every song.
+
 ## Tests
 
 ```bash

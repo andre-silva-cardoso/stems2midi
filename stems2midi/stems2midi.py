@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.7.2"
+__version__ = "1.8.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -2099,6 +2099,16 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                                         "tuning? Each example must start on its first beat (marker on that bar).")
             elif nf_file:
                 use = (nf_use or "all").strip()
+                if use.lower() == "marks":       # the bars marked while playing in FeedBack (marks.py)
+                    mb = _sibling("marks").marked_bars(out, stem)
+                    if mb:
+                        use = _sibling("marks").bar_ranges(mb)
+                        res.warnings.append(f"Bars marked while playing ({stem}.marks.json): {use}.")
+                    else:
+                        res.warnings.append(f"--use marks: no {stem}.marks.json with bars in the folder (export "
+                                            "the marks from the plugin screen first) — the file is used "
+                                            "everywhere.")
+                        use = "all"
                 engine = "file" if use.lower() == "all" else "pyin+file"
                 sub(0.05, "transcribe", f"Lining up the notes of {Path(nf_file).name}…")
                 file_notes, imp = notes_from_file(nf_file, stems_audio[stem].mean(axis=0), sr, nf_track, kind)
@@ -2452,6 +2462,11 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     res.elapsed = round(time.monotonic() - t0, 2)
     (out / "stems2midi.json").write_text(json.dumps(asdict(res), indent=2), encoding="utf-8")
     report(1.0, "done", "Done")
+    try:                                    # the plugin finds this folder again for marks made in FeedBack
+        _sibling("marks").register_folder(out, name_meta(input_path.name, out) | {
+            k: v for k, v in (opts.meta or {}).items() if v})
+    except Exception:  # noqa: BLE001
+        pass
     return res
 
 
@@ -2541,7 +2556,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "lined up with the bass stem (tempo, half/double time and drift included) and go through "
                         "the rest of the tool (tab, slap, parts, XML)")
     p.add_argument("--use", dest="notes_use", default="all", metavar="WHERE",
-                   help="with --notes-from: 'all' (default) — every note from the file; 'doubtful' — "
+                   help="with --notes-from: 'all' (default) — every note from the file; 'marks' — only in the "
+                        "bars marked while playing in FeedBack (bass.marks.json, exported from the plugin); "
+                        "'doubtful' — "
                         "the built-in transcription, with the bars the review flags taken from the file; "
                         "or bars / times: '12-30, 45-60' (bar numbers as in EOF) or '1:02-1:30'")
     p.add_argument("--only", metavar="WHERE",
@@ -2704,8 +2721,8 @@ def main(argv: list[str] | None = None) -> int:
             build_parser().error("--lyrics: the file is empty")
     src = Path(args.input)
     use = str(args.notes_use or "all").strip()
-    if use.lower() not in ("all", "doubtful") and not re.fullmatch(r"[\d:.,\s-]+", use):
-        build_parser().error("--use: all, doubtful, bar numbers '12-30, 45' or times '1:02-1:30'")
+    if use.lower() not in ("all", "doubtful", "marks") and not re.fullmatch(r"[\d:.,\s-]+", use):
+        build_parser().error("--use: all, doubtful, marks, bar numbers '12-30, 45' or times '1:02-1:30'")
     if args.only and not re.fullmatch(r"[\d:.,\s-]+", args.only):
         build_parser().error("--only: times '2:50-5:15' or bar numbers '40-90'")
     reuse_beats = None
@@ -2857,6 +2874,8 @@ def main(argv: list[str] | None = None) -> int:
             package()
 
         def package():
+            _sibling("marks").register_folder(folder, {**name_meta(audio_name or folder.name.removesuffix("_stems"),
+                                                                   folder), **{k: v for k, v in meta.items() if v}})
             if not _truthy(args.feedpak) or not any((folder / x).is_file() for x in ("bass_RS2.xml", LEAD_XML)):
                 return
             for cand in ((folder.parent / Path(audio_name).name, folder / Path(audio_name).name) if audio_name else ()):

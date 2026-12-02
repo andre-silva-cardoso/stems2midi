@@ -48,6 +48,11 @@
   que o librosa em músicas rápidas). O modelo (~80 MB) é descarregado na
   primeira utilização. Funciona com -Update (ATUALIZAR.bat -BeatThis).
 
+.PARAMETER TabView
+  Instala também o plugin Tab View do FeedBack (tablatura, de
+  github.com/mattromano/feedBack-plugin-tabview) na pasta de plugins, se lá não
+  estiver. Funciona com -Update (ATUALIZAR.bat -TabView).
+
 .EXAMPLE
   .\install.ps1
   .\install.ps1 -Update
@@ -68,7 +73,8 @@ param(
     [switch]$Local,
     [string]$InstallDir = "",
     [switch]$Roformer,
-    [switch]$BeatThis
+    [switch]$BeatThis,
+    [switch]$TabView
 )
 
 # Native tools (pip, nvidia-smi) write to stderr; with "Stop" Windows
@@ -128,8 +134,8 @@ function Guess-PluginsDir {
     return ($cands | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1)
 }
 # copia a pasta do plugin para <plugins>\stems2midi (pede administrador se for preciso)
-function Copy-Plugin([string]$src, [string]$pluginsDir) {
-    $dest = Join-Path $pluginsDir "stems2midi"
+function Copy-Plugin([string]$src, [string]$pluginsDir, [string]$name = "stems2midi", [string]$check = "stems2midi.py") {
+    $dest = Join-Path $pluginsDir $name
     $copied = $false
     try {
         New-Item -ItemType Directory -Force -Path $dest -ErrorAction Stop | Out-Null
@@ -144,12 +150,39 @@ function Copy-Plugin([string]$src, [string]$pluginsDir) {
         try {
             Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -WindowStyle Hidden `
                 -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd)
-            $copied = Test-Path -LiteralPath (Join-Path $dest "stems2midi.py")
+            $copied = Test-Path -LiteralPath (Join-Path $dest $check)
         } catch { Warn "Cópia como administrador cancelada: $_" }
     }
     if ($copied) { Ok "Plugin copiado para $dest" }
-    else { Warn "Não consegui copiar o plugin — copie a pasta stems2midi à mão para $pluginsDir" }
+    else { Warn "Não consegui copiar o plugin — copie a pasta $name à mão para $pluginsDir" }
     return $copied
+}
+
+# o plugin Tab View (tablatura no FeedBack), se faltar na pasta de plugins
+function Install-TabView([string]$pluginsDir) {
+    if (-not $pluginsDir) { Warn "Tab View: sem pasta de plugins do FeedBack (-FeedBackDir)."; return }
+    if (Test-Path -LiteralPath (Join-Path $pluginsDir "tabview\plugin.json")) {
+        Ok "Tab View já está em $pluginsDir\tabview (se não aparecer: Plugins → ligar o Tab View)."
+        return
+    }
+    $tmp = Join-Path $env:TEMP ("tabview_" + [guid]::NewGuid().ToString("N"))
+    try {
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $zip = Join-Path $tmp "tabview.zip"
+        Info "A descarregar o Tab View (github.com/mattromano/feedBack-plugin-tabview)…"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/mattromano/feedBack-plugin-tabview/archive/refs/heads/main.zip" -OutFile $zip
+        Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+        $src = Get-ChildItem -Path $tmp -Directory | Where-Object { Test-Path (Join-Path $_.FullName "plugin.json") } | Select-Object -First 1
+        if (-not $src) { Warn "Tab View: o .zip não tem plugin.json."; return }
+        if (Copy-Plugin $src.FullName $pluginsDir "tabview" "plugin.json") {
+            Info "Reinicie o FeedBack; no leitor escolha a vista Tab View (só para canções .feedpak)."
+        }
+    } catch {
+        Warn "Não consegui instalar o Tab View: $_"
+    } finally {
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 # pasta de uma instalação anterior (com .venv): esta, a do ini, ou a de STEMS2MIDI_PYTHON
 function Find-Install {
@@ -388,6 +421,7 @@ if ($Update) {
     }
     if ($PluginsDir -and (Test-Path -LiteralPath $PluginsDir)) {
         if (Copy-Plugin $Plugin $PluginsDir) { Info "Reinicie o FeedBack para usar a versão nova." }
+        if ($TabView) { Install-TabView $PluginsDir }
     } else {
         Warn 'Não encontrei a pasta de plugins do FeedBack (ATUALIZAR.bat -FeedBackDir "C:\...\plugins").'
     }
@@ -661,6 +695,7 @@ if ($PluginsDir) {
     if (Copy-Plugin $Plugin $PluginsDir) {
         Info "(depois de atualizar o FeedBack, corra ATUALIZAR.bat para voltar a copiar o plugin)"
     }
+    if ($TabView) { Install-TabView $PluginsDir }
 }
 
 # silêncio inicial do EOF → o XML do Rocksmith é deslocado por este valor

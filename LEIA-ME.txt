@@ -375,6 +375,22 @@ NO FEEDBACK
   FeedBack, abra "Stems → MIDI" → "Python…" e indique  <esta pasta>\.venv\Scripts\python.exe
 • Não use o botão "Install dependencies" do plugin neste PC (instalaria a versão CPU).
 
+MARCAR NOTAS ERRADAS A TOCAR (no FeedBack)
+• Ao tocar uma música no FeedBack (estrada 2D, 3D ou Tab View):
+    X  a nota que acabou de passar está errada      N  falta aqui uma nota
+    Z  desfaz a última marca                         L  lista (repetir o compasso, "está bem",
+                                                        apagar, escrever uma nota, Exportar)
+  Com a deteção de notas do FeedBack ligada, as notas que falha também ficam registadas
+  (contam a partir de 2 vezes). As marcas ficam guardadas por música e arranjo: pode tocar
+  várias vezes e ir juntando. O ecrã "Stems → MIDI" mostra todas as músicas marcadas.
+• Exportar escreve bass.marks.txt (guitar.marks.txt para o Lead) na pasta do resultado do
+  stems2midi, com os compassos e tempos como no EOF. Para refazer só esses compassos a
+  partir de um Guitar Pro:  stems2midi.bat "<música>_stems" --notes-from tab.gp5 --use marks
+• A pasta é encontrada pelo .feedpak (o stems2midi guarda lá a pasta) ou, num .psarc, pelo
+  artista e título.
+• Tab View: é um plugin do FeedBack (Plugins → ligar). Se não existir:  ATUALIZAR.bat -TabView
+  Só mostra canções .feedpak (o pacote que o stems2midi escreve).
+
 PROBLEMAS
 • "GPU não está a ser usada": INSTALAR.bat -Force   (ou forçar a build: INSTALAR.bat -Force -Cuda cu126)
 • Driver antigo: atualize em https://www.nvidia.com/Download e corra INSTALAR.bat de novo.

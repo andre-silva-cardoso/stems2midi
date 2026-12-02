@@ -144,6 +144,8 @@ def _notes_use(v) -> str:
         return "doubtful"
     if v.lower() == "sections":
         return "sections"
+    if v.lower() == "marks":
+        return "marks"
     if re.fullmatch(r"[\d:.,\s-]{1,120}", v):
         return v
     raise ValueError("notes: use all, doubtful, '12-30, 45' or '1:02-1:30'")
@@ -635,6 +637,18 @@ def _chart_tools():
     return mod
 
 
+def _marks():
+    """marks.py (stdlib only), loaded by path under a private name."""
+    import importlib.util
+    mod = sys.modules.get("plugin_stems2midi_marks")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("plugin_stems2midi_marks", PLUGIN_DIR / "marks.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["plugin_stems2midi_marks"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
 def _rsexport():
     """rsexport.py imports FeedBack's lib/gp2rs.py, which is importable in the
     server process. Loaded by path under a private name, like fretting.py."""
@@ -957,6 +971,81 @@ def setup(app, context):
                     if p.is_file() and not p.name.startswith("."):
                         z.write(p, p.name)
         return FileResponse(zpath, filename=f"{Path(job['filename']).stem} - stems2midi.zip")
+
+    # ── notes marked while playing (marks.py; keys in screen.js) ───────────
+    get_dlc_dir = context.get("get_dlc_dir")
+
+    def _song_path(filename: str):
+        """The played song's file under FeedBack's songs folder (None if not found)."""
+        try:
+            dlc = get_dlc_dir() if callable(get_dlc_dir) else None
+        except Exception:  # noqa: BLE001
+            dlc = None
+        if not dlc or not filename:
+            return None
+        root = Path(dlc).resolve()
+        try:
+            p = (root / filename).resolve()
+        except (OSError, ValueError):
+            return None
+        if p != root and root not in p.parents:
+            return None
+        return p if p.exists() else None
+
+    def _song_args(q: dict) -> tuple[str, str]:
+        f = clean_text(q.get("file"), 400)
+        a = clean_text(q.get("arr"), 60) or "arr"
+        if not f:
+            raise HTTPException(400, "file is required")
+        return f, a
+
+    @router.get("/marks")
+    def get_marks(file: str = "", arr: str = ""):
+        f, a = _song_args({"file": file, "arr": arr})
+        return _marks().load(f, a)
+
+    @router.put("/marks")
+    async def put_marks(request: Request):
+        body = await request.json()
+        f, a = _song_args(body if isinstance(body, dict) else {})
+        marks = body.get("marks") if isinstance(body.get("marks"), list) else []
+        if len(marks) > 5000:
+            return JSONResponse({"error": "too many marks"}, 400)
+        song = body.get("song") if isinstance(body.get("song"), dict) else {}
+        data = _marks().save(f, a, {k: clean_text(v, 200) if isinstance(v, str) else v
+                                    for k, v in song.items() if k in ("title", "artist", "tuning", "format")}, marks)
+        return {"ok": True, "count": len(data["marks"])}
+
+    @router.get("/marks/all")
+    def all_marks():
+        return {"songs": _marks().all_songs()}
+
+    @router.post("/marks/export")
+    async def export_marks(request: Request):
+        body = await request.json()
+        f, a = _song_args(body if isinstance(body, dict) else {})
+        m = _marks()
+        data = m.load(f, a)
+        song = data.get("song") or {}
+        folder, info = m.find_folder(_song_path(f), song.get("artist", ""), song.get("title", ""))
+        shift = info.get("shift")
+        if shift is None and folder is not None:
+            try:
+                ini = float(_config().lead_silence())
+            except Exception:  # noqa: BLE001
+                ini = 0.0
+            shift = m.folder_shift(folder, ini)
+        shift = float(shift or 0.0)
+        text = m.to_text(data, shift, folder)
+        if folder is None:
+            return {"ok": True, "folder": None, "files": [], "text": text,
+                    "note": "No stems2midi result folder found for this song (a .feedpak made by stems2midi "
+                            "knows it; otherwise the artist and title must match a stems2midi run)."}
+        try:
+            files = m.export(data, folder, shift)
+        except OSError as e:
+            return JSONResponse({"error": f"Could not write to {folder}: {e}", "text": text}, 500)
+        return {"ok": True, "folder": str(folder), "files": files, "text": text}
 
     app.include_router(router)
     log.info("stems2midi ready (python: %s)", mgr.python())

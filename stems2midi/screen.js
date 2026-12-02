@@ -938,11 +938,42 @@ function bind() {
     return true;
 }
 
+// ── notes marked while playing (list + export) ─────────────────────────
+async function loadMarks() {
+    const box = $('#s2m-marks');
+    if (!box) return;
+    let songs = [];
+    try { songs = (await api('/marks/all')).songs || []; } catch (_) { return; }
+    if (!songs.length) { box.innerHTML = '<p class="s2m-dim s2m-small">Nothing marked yet.</p>'; return; }
+    box.innerHTML = `<table class="s2m-small" style="width:100%;border-collapse:collapse">
+      <tr class="s2m-dim" style="text-align:left"><th>Song</th><th>Arrangement</th><th>Wrong</th><th>Missing</th>
+        <th title="Missed while playing with note detection (counted from 2 plays)">Missed</th><th></th></tr>
+      ${songs.map((s, i) => `<tr><td>${esc(s.artist ? s.artist + ' - ' + s.title : (s.title || s.filename))}</td>
+        <td>${esc(s.arrangement)}</td><td>${s.wrong}</td><td>${s.missing}</td><td>${s.miss}</td>
+        <td><button class="s2m-btn" type="button" data-mexport="${i}">Export</button></td></tr>`).join('')}</table>`;
+    box.querySelectorAll('[data-mexport]').forEach((b) => b.addEventListener('click', async () => {
+        const s = songs[Number(b.dataset.mexport)];
+        const out = $('#s2m-marks-out');
+        try {
+            const j = await api('/marks/export', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ file: s.filename, arr: s.arrangement }),
+            });
+            out.textContent = (j.folder ? `Written to ${j.folder}: ${j.files.join(', ')}\n\n` : (j.note || '') + '\n\n')
+                + (j.text || '');
+        } catch (e) {
+            out.textContent = 'Export failed: ' + e.message;
+        }
+        out.hidden = false;
+    }));
+}
+
 function enter() {
     if (!bind()) return;
     active = true;
     loadStatus(false);
     loadJobs();
+    loadMarks();
 }
 function leave() {
     active = false;
@@ -961,4 +992,354 @@ if (bus && typeof bus.on === 'function') bus.on('screen:changed', onScreenChange
 // The screen may already be visible when this script loads (deep link / reload).
 const scr = document.getElementById(SCREEN_ID);
 if (scr && (scr.classList.contains('active') || scr.offsetParent !== null)) enter();
+})();
+
+/* ── Mark wrong notes while playing (any view: highway, 3D, Tab View) ──
+ * X = this note is wrong · N = a note is missing here · Z = undo · L = list.
+ * Marks are kept per song file + arrangement on the server (marks.py) and
+ * exported to the stems2midi result folder the song came from
+ * (bass.marks.txt / .json → `--notes-from tab.gp5 --use marks`).
+ * With FeedBack's note detection on, notes you miss are collected too
+ * (suspects from 2 plays on). */
+(function () {
+'use strict';
+
+const API = '/api/plugins/stems2midi';
+const LSK = 'stems2midi.marking.';
+const REACT = 0.25;           // s: a key comes this long after the note it means
+const bus = window.feedBack || window.slopsmith;
+if (!bus || typeof bus.on !== 'function') return;
+
+let song = null;              // {file, arr, title, artist, tuning, capo, bass}
+let marks = [];
+let undo = [];                // ids added this session, last first
+let saveTimer = null;
+let ui = null;
+const missSeen = new Map();   // mark id -> performance.now() of the last counted miss
+
+function pref(k, d) { try { const v = localStorage.getItem(LSK + k); return v === null ? d : v === '1'; } catch (_) { return d; } }
+function setPref(k, v) { try { localStorage.setItem(LSK + k, v ? '1' : '0'); } catch (_) { /* fine */ } }
+const enabled = () => pref('on', true);
+function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function mmss(t) {
+    const s = Math.max(0, t), m = Math.floor(s / 60);
+    return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0');
+}
+const hw = () => window.highway;
+function chartTime() {
+    const h = hw();
+    const t = h && typeof h.getTime === 'function' ? h.getTime() : NaN;
+    return Number.isFinite(t) ? t : null;
+}
+
+// ── the chart ───────────────────────────────────────────────────────────
+function barAt(t) {
+    const beats = (hw() && hw().getBeats && hw().getBeats()) || [];
+    let bar = null, beat = 0, start = null;
+    for (const b of beats) {
+        if (b.time > t + 0.001) break;
+        if (b.measure >= 0) { bar = b.measure; beat = 1; start = b.time; } else if (bar !== null) beat += 1;
+    }
+    return { bar, beat, start };
+}
+function barSpan(bar) {
+    const beats = (hw() && hw().getBeats && hw().getBeats()) || [];
+    let a = null, b = null;
+    for (const x of beats) {
+        if (x.measure === bar) a = x.time;
+        else if (a !== null && x.measure > bar) { b = x.time; break; }
+    }
+    return a === null ? null : [a, b === null ? a + 2 : b];
+}
+function midiOf(s, f) {
+    if (!song) return null;
+    const base = song.bass ? [28, 33, 38, 43, 48, 53] : [40, 45, 50, 55, 59, 64, 69];
+    const off = Array.isArray(song.tuning) ? (Number(song.tuning[s]) || 0) : 0;
+    const m = base[s] + off + f + (Number(song.capo) || 0);
+    return Number.isFinite(m) ? m : null;
+}
+function eventsNear(t) {
+    const h = hw();
+    if (!h) return [];
+    const out = [];
+    const lo = t - 0.9, hi = t + 0.1;
+    for (const n of (h.getNotes && h.getNotes()) || []) {
+        if (n.t >= lo && n.t <= hi) out.push({ t: n.t, note: n });
+    }
+    for (const c of (h.getChords && h.getChords()) || []) {
+        if (c.t >= lo && c.t <= hi) out.push({ t: c.t, chord: c.notes || [] });
+    }
+    return out;
+}
+function pick(t) {
+    const target = t - REACT;
+    let best = null, score = Infinity;
+    for (const e of eventsNear(t)) {
+        const sc = Math.abs(e.t - target) + (e.t > t ? 0.2 : 0);
+        if (sc < score) { best = e; score = sc; }
+    }
+    return best;
+}
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function noteName(m) { return Number.isFinite(m) ? NAMES[m % 12] + (Math.floor(m / 12) - 1) : ''; }
+function describe(m) {
+    if (m.kind === 'missing') return 'missing note';
+    const n = m.note;
+    const open = n && Number.isFinite(n.midi) ? NAMES[(n.midi - n.f) % 12] : '';
+    let what = n ? `string ${n.s + 1}${open ? ' (' + open + ')' : ''} fret ${n.f}` + (Number.isFinite(n.midi) ? ` = ${noteName(n.midi)}` : '')
+        : m.chord ? 'chord ' + m.chord.map((x) => `${x.s + 1}/${x.f}`).join(' ') : 'note';
+    if (m.kind === 'miss') what = `missed ×${m.count || 1}: ` + what;
+    return what;
+}
+
+// ── marks ───────────────────────────────────────────────────────────────
+function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+        if (!song) return;
+        fetch(API + '/marks', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: song.file, arr: song.arr, song: { title: song.title, artist: song.artist },
+                                   marks }),
+        }).catch(() => toast('Marks not saved (no connection to FeedBack)'));
+    }, 800);
+}
+function add(kind) {
+    if (!song || !enabled()) return;
+    const t = chartTime();
+    if (t === null) return;
+    let m;
+    if (kind === 'wrong') {
+        const e = pick(t);
+        if (!e) { toast('No note just before — use N for a missing note'); return; }
+        const where = barAt(e.t);
+        m = { id: 'w-' + e.t.toFixed(3), t: e.t, kind, bar: where.bar, beat: where.beat };
+        if (e.note) m.note = { t: e.t, s: e.note.s, f: e.note.f, sus: e.note.sus || 0, midi: midiOf(e.note.s, e.note.f) };
+        else m.chord = e.chord.map((x) => ({ s: x.s, f: x.f }));
+        if (e.note) m.id += `-${e.note.s}-${e.note.f}`;
+    } else {
+        const tt = Math.max(0, t - REACT);
+        const where = barAt(tt);
+        m = { id: 'm-' + tt.toFixed(3), t: tt, kind, bar: where.bar, beat: where.beat };
+    }
+    if (marks.some((x) => x.id === m.id)) { toast(`Already marked: bar ${m.bar ?? '?'} · ${describe(m)}`); return; }
+    marks.push(m);
+    marks.sort((a, b) => a.t - b.t);
+    undo.unshift(m.id);
+    save();
+    toast(`${kind === 'wrong' ? '✗' : '+'} bar ${m.bar ?? '?'} · ${describe(m)}  (Z undoes)`);
+    render();
+}
+function undoLast() {
+    const id = undo.shift();
+    if (!id) { toast('Nothing to undo'); return; }
+    const m = marks.find((x) => x.id === id);
+    marks = marks.filter((x) => x.id !== id);
+    save();
+    toast(m ? `Undone: bar ${m.bar ?? '?'} · ${describe(m)}` : 'Undone');
+    render();
+}
+function onMiss(ev) {
+    if (!song || !enabled() || !pref('auto', true)) return;
+    const d = (ev && ev.detail) || {};
+    const nt = Number(d.noteTime);
+    if (!Number.isFinite(nt)) return;
+    const h = hw();
+    const n = ((h && h.getNotes && h.getNotes()) || []).find((x) => Math.abs(x.t - nt) < 0.005);
+    const id = 'x-' + nt.toFixed(3) + (n ? `-${n.s}-${n.f}` : '');
+    const now = performance.now();
+    if (missSeen.has(id) && now - missSeen.get(id) < 8000) return;      // one count per pass
+    missSeen.set(id, now);
+    let m = marks.find((x) => x.id === id);
+    if (!m) {
+        const where = barAt(nt);
+        m = { id, t: nt, kind: 'miss', bar: where.bar, beat: where.beat, count: 0 };
+        if (n) m.note = { t: nt, s: n.s, f: n.f, sus: n.sus || 0, midi: midiOf(n.s, n.f) };
+        if (d.pitchState) m.pitch = String(d.pitchState);
+        if (Number.isFinite(d.expectedMidi)) m.expected = d.expectedMidi;
+        if (Number.isFinite(d.detectedMidi)) m.detected = d.detectedMidi;
+        marks.push(m);
+        marks.sort((a, b) => a.t - b.t);
+    }
+    m.count = (m.count || 0) + 1;
+    save();
+    if (ui && !ui.panel.hidden) render();
+}
+
+// ── on screen ───────────────────────────────────────────────────────────
+function host() { return document.getElementById('player') || document.body; }
+function build() {
+    if (ui && document.body.contains(ui.chip)) return ui;
+    const css = 'position:absolute;z-index:60;font:13px system-ui,sans-serif;color:#f3f4f6;';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.title = 'Notes marked as wrong (stems2midi): X wrong · N missing · Z undo · L list';
+    chip.style.cssText = css + 'top:104px;right:16px;background:rgba(127,29,29,.85);border:1px solid #f87171;'
+        + 'border-radius:999px;padding:3px 10px;cursor:pointer;';
+    chip.hidden = true;
+    chip.addEventListener('click', () => togglePanel());
+    const toastEl = document.createElement('div');
+    toastEl.style.cssText = css + 'z-index:61;top:102px;right:72px;max-width:420px;background:rgba(17,24,39,.92);'
+        + 'border:1px solid #4b5563;border-radius:8px;padding:6px 10px;pointer-events:none;transition:opacity .3s;opacity:0;';
+    const panel = document.createElement('div');
+    panel.hidden = true;
+    panel.style.cssText = css + 'top:136px;right:16px;width:min(520px,90vw);max-height:65vh;overflow:auto;'
+        + 'background:rgba(17,24,39,.96);border:1px solid #4b5563;border-radius:10px;padding:10px 12px;';
+    panel.addEventListener('click', onPanelClick);
+    const st = document.createElement('style');
+    st.textContent = '.s2m-mk button{background:#374151;color:#f3f4f6;border:1px solid #4b5563;border-radius:5px;'
+        + 'padding:2px 8px;margin:0 1px;font:12px system-ui,sans-serif;cursor:pointer}.s2m-mk button:hover{background:#4b5563}'
+        + '.s2m-mk th{font-weight:600;padding:2px 6px}.s2m-mk td{vertical-align:top}';
+    document.head.appendChild(st);
+    panel.className = 's2m-mk';
+    panel.addEventListener('change', onPanelChange);
+    const h = host();
+    if (getComputedStyle(h).position === 'static' && h !== document.body) h.style.position = 'relative';
+    h.appendChild(chip); h.appendChild(toastEl); h.appendChild(panel);
+    ui = { chip, toast: toastEl, panel, timer: null };
+    return ui;
+}
+function toast(msg) {
+    build();
+    ui.toast.textContent = msg;
+    ui.toast.style.opacity = '1';
+    clearTimeout(ui.timer);
+    ui.timer = setTimeout(() => { ui.toast.style.opacity = '0'; }, 2500);
+}
+function counted() { return marks.filter((m) => m.status !== 'ok' && (m.kind !== 'miss' || (m.count || 1) >= 2)); }
+function render() {
+    build();
+    const n = counted().length;
+    ui.chip.hidden = !song || (!n && ui.panel.hidden);
+    ui.chip.textContent = `⚑ ${n}`;
+    if (ui.panel.hidden) return;
+    const rows = marks.map((m) => {
+        const weak = m.kind === 'miss' && (m.count || 1) < 2;
+        const ok = m.status === 'ok';
+        return `<tr data-id="${esc(m.id)}" style="${ok || weak ? 'opacity:.5' : ''}">
+          <td style="padding:2px 6px;white-space:nowrap">${m.bar ?? '?'}</td>
+          <td style="padding:2px 6px;white-space:nowrap">${mmss(m.t)}</td>
+          <td style="padding:2px 6px">${esc(describe(m))}<br><input data-act="comment" value="${esc(m.comment || '')}"
+              placeholder="note…" style="width:100%;background:#111827;color:#e5e7eb;border:1px solid #374151;border-radius:4px;font-size:12px;padding:1px 4px"></td>
+          <td style="padding:2px 4px;white-space:nowrap">
+            <button data-act="loop" title="Loop this bar">▶</button>
+            <button data-act="ok" title="${ok ? 'Mark again' : 'It is fine after all'}">${ok ? '↺' : '✓'}</button>
+            <button data-act="del" title="Delete">✕</button></td></tr>`;
+    }).join('');
+    ui.panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+        <b>Marked notes — ${esc(song ? (song.title || song.file) : '')} (${esc(song ? song.arr : '')})</b>
+        <button data-act="close" title="Close (L)">✕</button></div>
+      <div style="color:#9ca3af;font-size:12px;margin-bottom:6px">X wrong note · N missing note · Z undo · L this list.
+        ${pref('auto', true) ? 'Notes you miss with note detection on count from 2 plays.' : ''}</div>
+      ${marks.length ? `<table style="width:100%;border-collapse:collapse">
+        <tr style="color:#9ca3af;text-align:left"><th>Bar</th><th>Time</th><th>What</th><th></th></tr>${rows}</table>`
+        : '<p style="color:#9ca3af">Nothing marked yet: press X right after a wrong note.</p>'}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
+        <button data-act="export">Export to the stems2midi folder</button>
+        <button data-act="clearloop">Stop loop</button>
+        <label style="font-size:12px;color:#9ca3af"><input type="checkbox" data-act="auto" ${pref('auto', true) ? 'checked' : ''}> collect detection misses</label>
+        <label style="font-size:12px;color:#9ca3af"><input type="checkbox" data-act="on" ${enabled() ? 'checked' : ''}> marking keys on</label>
+      </div><pre data-out style="white-space:pre-wrap;font-size:11px;color:#d1d5db;margin:6px 0 0"></pre>`;
+}
+function togglePanel(force) {
+    build();
+    ui.panel.hidden = force === undefined ? !ui.panel.hidden : !force;
+    render();
+}
+function onPanelChange(e) {
+    const el = e.target;
+    const act = el.dataset.act;
+    if (act === 'auto' || act === 'on') { setPref(act, el.checked); render(); return; }
+    if (act === 'comment') {
+        const tr = el.closest('tr[data-id]');
+        const m = tr && marks.find((x) => x.id === tr.dataset.id);
+        if (m) { m.comment = el.value.slice(0, 200); save(); }
+    }
+}
+async function onPanelClick(e) {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    if (act === 'close') { togglePanel(false); return; }
+    if (act === 'clearloop') { try { bus.clearLoop(); } catch (_) { /* old core */ } return; }
+    if (act === 'export') { exportMarks(); return; }
+    const tr = btn.closest('tr[data-id]');
+    const m = tr && marks.find((x) => x.id === tr.dataset.id);
+    if (!m) return;
+    if (act === 'del') { marks = marks.filter((x) => x !== m); save(); render(); }
+    else if (act === 'ok') { m.status = m.status === 'ok' ? 'open' : 'ok'; save(); render(); }
+    else if (act === 'loop') {
+        const span = m.bar != null ? barSpan(m.bar) : null;
+        const [a, b] = span || [Math.max(0, m.t - 1), m.t + 1];
+        try { bus.setLoop(a, b); bus.seek(a); } catch (_) { toast('This FeedBack has no loop API for plugins'); }
+    }
+}
+async function exportMarks() {
+    if (!song) return;
+    clearTimeout(saveTimer);
+    try {
+        await fetch(API + '/marks', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: song.file, arr: song.arr, song: { title: song.title, artist: song.artist }, marks }),
+        });
+        const r = await fetch(API + '/marks/export', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: song.file, arr: song.arr }),
+        });
+        const j = await r.json();
+        const out = ui.panel.querySelector('[data-out]');
+        if (out) {
+            out.textContent = (j.folder ? `Written to ${j.folder}: ${j.files.join(', ')}\n\n` : (j.note || j.error || '') + '\n\n')
+                + (j.text || '');
+        }
+    } catch (err) {
+        toast('Export failed: ' + err.message);
+    }
+}
+
+// ── the song ────────────────────────────────────────────────────────────
+async function onLoaded() {
+    const cs = bus.currentSong;
+    if (!cs || !cs.filename) { song = null; render(); return; }
+    const arr = cs.arrangement || `#${cs.arrangementIndex ?? 0}`;
+    song = { file: cs.filename, arr, title: cs.title || '', artist: cs.artist || '',
+             tuning: cs.tuning, capo: cs.capo,
+             bass: /bass/i.test(arr) || (window.feedBack.isBassArrangement ? !!window.feedBack.isBassArrangement(arr) : false) };
+    marks = []; undo = []; missSeen.clear();
+    try {
+        const r = await fetch(`${API}/marks?file=${encodeURIComponent(song.file)}&arr=${encodeURIComponent(arr)}`);
+        const j = await r.json();
+        if (song && song.file === cs.filename && song.arr === arr) marks = Array.isArray(j.marks) ? j.marks : [];
+    } catch (_) { /* offline: start empty */ }
+    render();
+}
+bus.on('song:loaded', onLoaded);
+bus.on('note:miss', onMiss);
+
+const KEYS = [
+    ['x', 'stems2midi: mark the note just played as wrong', () => add('wrong')],
+    ['n', 'stems2midi: mark a missing note here', () => add('missing')],
+    ['z', 'stems2midi: undo the last mark', () => undoLast()],
+    ['l', 'stems2midi: list of marked notes', () => togglePanel()],
+];
+if (typeof window.registerShortcut === 'function') {
+    for (const [key, description, handler] of KEYS) {
+        window.registerShortcut({ key, description, scope: 'player', handler,
+                                  condition: () => !!song && (enabled() || key === 'l') });
+    }
+} else {
+    document.addEventListener('keydown', (e) => {
+        const el = document.activeElement;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+        if (e.ctrlKey || e.metaKey || e.altKey || !song) return;
+        const p = document.getElementById('player');
+        if (!p || p.offsetParent === null) return;
+        const hit = KEYS.find(([k]) => k === e.key);
+        if (hit && (enabled() || hit[0] === 'l')) { e.preventDefault(); hit[2](); }
+    });
+}
+if (bus.currentSong) onLoaded();
 })();
