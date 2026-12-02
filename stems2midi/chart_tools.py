@@ -199,6 +199,14 @@ class Beats:
         i = min(max(int(b), 0), len(self.t) - 2)
         return self.t[i] + (b - i) * (self.t[i + 1] - self.t[i])
 
+    def bar_at(self, t: float, ahead: float = 0.0) -> int:
+        """Index into self.bars of the bar that holds t (the last bar line at or
+        before it, or up to ``ahead`` beats after it — a note played just before
+        the bar line; 0 before the first)."""
+        b = self.beat(t) + max(ahead, 1e-3)
+        ks = [k for k, x in enumerate(self.bars) if x <= b]
+        return ks[-1] if ks else 0
+
     def nearest_bar(self, t: float) -> int:
         """Index into self.bars of the bar line closest to t."""
         b = self.beat(t)
@@ -294,6 +302,24 @@ def find_structure(root: ET.Element, parts, min_match: float = 0.6):
     return sorted(found, key=lambda f: f[1]), beats, notes
 
 
+NUDGE_S = 0.03     # a first note this little before the first phrase is moved onto it
+
+
+def empty_count(merged: list[tuple[str, float]], beat_t: list[float], first_t) -> list[tuple[str, float]]:
+    """Rocksmith / DLC Builder want the first phrase (COUNT) without notes:
+    when the first part would start on the very first beat (no COUNT) or after
+    the first note (a note played just before the bar line), it starts on the
+    last beat before that note instead."""
+    if not merged or first_t is None or not beat_t:
+        return merged
+    t0, start = beat_t[0], merged[0][1]
+    if (start <= t0 + 1e-3 or first_t < start - NUDGE_S) and first_t > t0 + 1e-3:
+        later = [t for t in beat_t if t0 + 1e-3 < t <= first_t + 1e-3]
+        if later:
+            return [(merged[0][0], later[-1])] + list(merged[1:])
+    return merged
+
+
 def write_structure(root: ET.Element, found, beats: Beats, notes) -> list[tuple[str, float]]:
     """Replace sections/phrases/phraseIterations; returns [(section, time)]."""
     bars = beats.bars
@@ -310,7 +336,10 @@ def write_structure(root: ET.Element, found, beats: Beats, notes) -> list[tuple[
     last_note = max((float(e.get("time")) + float(e.get("sustain", 0)) for _b, _p, e in notes), default=0.0)
     end_t = max(old_end or 0.0, t_bar(found[-1][2]) if found else 0.0, last_note)
     # timeline: found parts + gaps (riff if notes, else noguitar), from the first bar with notes
-    first_k = beats.nearest_bar(min((float(e.get("time")) for _b, _p, e in notes), default=0.0))
+    first_t = min((float(e.get("time")) for _b, _p, e in notes), default=0.0)
+    # the bar that holds the first note (not the nearest bar line: that can be
+    # after it, and the note would sit in COUNT — DLC Builder: "first phrase has notes")
+    first_k = beats.bar_at(first_t, ahead=0.25)
     first_k = min([first_k] + [f[1] for f in found])
     segs, k = [], first_k
     for name, a, b, _s, _p in found:
@@ -328,6 +357,12 @@ def write_structure(root: ET.Element, found, beats: Beats, notes) -> list[tuple[
         if merged and nm == merged[-1][0] and nm in ("riff", "noguitar"):
             continue
         merged.append((nm, t))
+    merged = empty_count(merged, beats.t, first_t if notes else None)
+    if notes and merged:            # played a hair before the bar line: on it (else it's in COUNT)
+        s0 = merged[0][1]
+        for e in [e for _b, _p, e in notes] + list(root.iter("anchor")):
+            if s0 - NUDGE_S <= float(e.get("time")) < s0:
+                e.set("time", f"{s0:.3f}")
     # sections
     for tag in ("sections", "phrases", "phraseIterations"):
         el = root.find(tag)

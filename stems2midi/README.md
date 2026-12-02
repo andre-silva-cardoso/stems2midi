@@ -198,6 +198,14 @@ a row of short identical notes. Note F1 on 13 charted songs: Delfins
 Relax 0.618 → 0.648, the others within ±0.005 (0.30 merged more but cost up to
 0.013 elsewhere). `STEMS2MIDI_REPEAT_MIN_ATTACK=0` turns it off.
 
+**One attack heard twice** (1.7.1): the same note started twice within 80 ms
+and under 0.6 of a 1/16 at the song's tempo (a 1/32 or faster) is merged into
+one — the pick / fret noise just before the note, or a wobble right after it,
+both with a real onset, so the rule above keeps them. The start kept is the
+one nearer the 1/16 grid, else the later one. In three GNR charts these pairs
+had the second note on the grid (median 9–12 ms off) and the first ~40 ms
+early; 27 / 15 / 5 merged. Notes from a Guitar Pro / MIDI file are left alone.
+
 ## Beats and bar lines (`--beats`, Beat This!)
 
 The beat map of the XML (and the tempo for quantizing) comes from the full mix.
@@ -863,14 +871,19 @@ lead-in): open the project in DLC Builder, add the tones, build. It holds:
 looks the song up by artist and title (from "Artist - Title.mp3", or
 `--artist/--title`; track numbers, accents and "(Remastered)" don't matter):
 
-* **album art** from iTunes Search (1000×1000), else MusicBrainz + Cover Art
-  Archive → `cover.jpg` (DLC Builder converts it);
+* **album art** of the song's **original album** → `cover.jpg` (DLC Builder
+  converts it): MusicBrainz first — the earliest official album (else EP, else
+  single) with the song, leaving out compilations, live albums, soundtracks
+  and remixes — with its Cover Art Archive front cover (that release's, else
+  its release group's); else iTunes Search (1000×1000), where among equally
+  good matches an album named like a compilation / live / remaster / deluxe
+  edition or by "Various Artists" comes last and then the earliest wins;
 * **lyrics** from LRCLIB (lrclib.net, open lyrics database) → `lyrics.txt`
   (section headers out, one sung line per line) and `lyrics.lrc` when it has
   line timings. Without `--lyrics` they are lined up with the vocals as if
   given — check them; edit `lyrics.txt` and run on the folder with
   `--lyrics lyrics.txt` to redo;
-* a missing album / year from the iTunes match.
+* a missing album / year from that match (the original album's).
 
 Files already in the folder are kept. No network or no match is just a note.
 Genius has no lyrics API and its terms don't allow fetching its pages, so it
@@ -986,7 +999,12 @@ no numpy, and PyGuitarPro isn't needed for writing.
 
 What it writes: beat map from the beats tracked on the mix (smoothed, re-phased
 to the bass attacks, 4/4 with bar 1 where the bass hits hardest/lowest),
-COUNT / `riff` phrase every 8 bars (`noguitar` on rests) / END, notes with
+COUNT / `riff` phrase every 8 bars (`noguitar` on rests) / END — COUNT always
+without notes (DLC Builder: "first phrase has notes"): the first phrase starts
+at the bar that holds the first note (1.7.1: not the nearest bar line, which
+could come after it), on the beat before it when that bar is the song's first,
+and a first note up to 30 ms before the phrase is moved onto it; if the song
+has notes on its very first beat a warning asks for a lead-in — notes with
 string/fret, sustain (≥ 0.25 s), hammer-on/pull-off on legato notes on the same
 string, `slap="1"` / `pluck="1"`, anchors from the fretting, tuning,
 arrangement properties. Note times are moved 15 ms earlier (charters place

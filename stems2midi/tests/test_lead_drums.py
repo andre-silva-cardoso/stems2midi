@@ -190,3 +190,52 @@ def test_pipeline_compares_bass_with_kept_drums(tmp_path):
     assert data["drums_check"]["pairs"] >= 0.8 * len(beats)
     assert any(w.startswith("Bass vs drums:") for w in res.warnings)
     assert "Bass vs drums" in (out / "bass.review.txt").read_text(encoding="utf-8")
+
+
+# ── 1.7.1: double attacks, an empty COUNT phrase ────────────────────────
+
+def test_double_attacks_merged():
+    import stems2midi as s2m
+    N = s2m.Note
+    beats = [1.0 + 0.5 * i for i in range(40)]                         # 120 BPM: a 1/16 = 125 ms
+    ns = [N(start=1.957, end=2.0, pitch=40), N(start=2.0, end=2.4, pitch=40),    # noise 43 ms early
+          N(start=3.0, end=3.06, pitch=43), N(start=3.06, end=3.4, pitch=43),    # on the grid, then a wobble
+          N(start=4.0, end=4.12, pitch=45), N(start=4.125, end=4.3, pitch=45),   # real 1/16 repeats: kept
+          N(start=5.0, end=5.05, pitch=40), N(start=5.05, end=5.3, pitch=41)]    # other pitch: kept
+    out, k = s2m.merge_double_attacks(ns, beats, 120.0)
+    assert k == 2
+    assert [(round(n.start, 3), n.pitch) for n in out] == [(2.0, 40), (3.0, 43), (4.0, 45), (4.125, 45),
+                                                           (5.0, 40), (5.05, 41)]
+    assert out[0].end == 2.4 and out[1].end == 3.4
+
+
+def _xml_with_first_note(tmp_path, first, shift, parts=None):
+    import rsexport as rx
+    beat = 0.5
+    beats = [0.25 + i * beat for i in range(200)]
+    notes = [{"t": first, "d": 0.2, "m": 40, "s": 0, "f": 0, "v": 90}] + \
+        [{"t": 4.25 + i * beat, "d": 0.3, "m": 45, "s": 1, "f": 0, "v": 90} for i in range(150)]
+    pl = {"bpm": 120, "beats": beats, "downbeats": beats[::4], "duration": 90, "notes": notes,
+          "tuning": {"strings": [28, 33, 38, 43]}}
+    (tmp_path / "bass.notes.json").write_text(json.dumps(pl))
+    out, warns = rx.write_xml(tmp_path / "bass.notes.json", shift=shift, parts=parts)
+    return out.read_text(encoding="utf-8"), warns
+
+
+@pytest.mark.parametrize("parts", [None, "verse=0:10-0:20, chorus=0:30-0:40"])
+def test_first_note_late_in_its_bar_stays_out_of_count(tmp_path, parts):
+    import rsexport as rx
+    # bar lines (with the 5 s lead-in) every 2 s; the first note 1.5 s into a bar: its nearest
+    # bar line is the next one — COUNT used to end there, with the note inside
+    xml, warns = _xml_with_first_note(tmp_path, 2.25 + 1.5 - 5.0 + 5.0, 5.0, parts)
+    assert rx.first_phrase_notes(xml) == 0
+    assert "<phrase " in xml and 'name="COUNT"' in xml
+    assert not any("first phrase" in w for w in warns)
+
+
+def test_first_note_in_the_first_bar_gets_a_count(tmp_path):
+    import rsexport as rx
+    xml, warns = _xml_with_first_note(tmp_path, 1.3, 0.0)       # bar 1 at 0.25 s, the note on beat 3
+    assert rx.first_phrase_notes(xml) == 0 and 'name="COUNT"' in xml
+    xml, warns = _xml_with_first_note(tmp_path, 0.26, 0.0)      # on the very first beat: no room
+    assert rx.first_phrase_notes(xml) >= 1 and any("first phrase" in w for w in warns)

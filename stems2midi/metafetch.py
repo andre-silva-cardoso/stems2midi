@@ -1,11 +1,15 @@
 """Album art and lyrics from free web services, saved in the song's folder.
 
-* cover  — iTunes Search (artwork up to 1000×1000), else MusicBrainz +
-  Cover Art Archive. Saved as ``cover.jpg`` (DLC Builder converts it).
+* cover  — the song's **original** album: MusicBrainz (the earliest official
+  album / EP / single with the song, compilations, live albums, soundtracks
+  and remixes left out) + its Cover Art Archive front cover; else iTunes
+  Search (artwork up to 1000×1000; among equally good matches, not a
+  compilation / live / remaster / deluxe, and the earliest). Saved as
+  ``cover.jpg`` (DLC Builder converts it).
 * lyrics — LRCLIB (lrclib.net, open lyrics database, often with line
   timings). Saved as ``lyrics.txt`` (plain, one sung line per line — what
   ``--lyrics`` takes) and ``lyrics.lrc`` when timed lines exist.
-* album / year — from the iTunes match when not given.
+* album / year — from that match when not given.
 
 Genius has no lyrics API and its terms don't allow fetching its pages, so it
 isn't used. Files already in the folder are never overwritten. Nothing here
@@ -31,7 +35,7 @@ LRC_NAME = "lyrics.lrc"
 COVER_SIZE = 1000            # iTunes artwork size asked for (px)
 MIN_SCORE = 0.75             # artist and title must both match about this well
 
-_version = "1.7.0"
+_version = "1.7.1"
 
 
 def set_version(v: str) -> None:
@@ -98,21 +102,49 @@ def score(artist: str, title: str, cand_artist: str, cand_title: str) -> float:
 
 # ── cover ───────────────────────────────────────────────────────────────
 
+# albums that aren't the original release of a song
+_NOT_ORIGINAL = re.compile(
+    r"greatest|best of|\bthe best\b|o melhor|essential|collection|cole[cç][aã]o|antolog|anthology|\bhits\b|"
+    r"[eê]xitos|singles|ao vivo|\blive\b|en vivo|unplugged|ac[uú]stico|acoustic|remaster|deluxe|edition|"
+    r"edi[cç][aã]o|expanded|anniversary|anivers[aá]rio|karaoke|tribute|tributo|playlist|now that|"
+    r"\banos \d0|\d0s hits|[0-9]{2,} (?:anos|years)|box set|integral|the very|definitive|gold\b|ouro\b", re.I)
+SKIP_TYPES = {"compilation", "live", "remix", "soundtrack", "dj-mix", "mixtape/street", "demo", "interview",
+              "spokenword", "audiobook", "audio drama", "field recording"}
+TIE = 0.03                   # matches this close to the best are equally good: the original wins
+
+
+def not_original(album: str, album_artist: str = "") -> bool:
+    """A compilation / live / reissue album name (or a various-artists one)."""
+    return bool(_NOT_ORIGINAL.search(album or "")) or "various" in (album_artist or "").lower() \
+        or "vários" in (album_artist or "").lower()
+
+
 def itunes_search(artist: str, title: str, album: str = "") -> dict | None:
-    """Best iTunes song match: {"artist", "title", "album", "year", "art"}."""
+    """iTunes song match: {"artist", "title", "album", "year", "art"} — among
+    the best matches, the original album (not a compilation / live /
+    remaster) and then the earliest release."""
     term = " ".join(x for x in (artist, title) if x)
     url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(
-        {"term": term, "entity": "song", "limit": 25, "media": "music"})
+        {"term": term, "entity": "song", "limit": 50, "media": "music"})
     data = get_json(url) or {}
-    best, best_s = None, 0.0
+    scored = []
     for r in data.get("results") or []:
         s = score(artist, title, r.get("artistName", ""), r.get("trackName", ""))
         if album and similarity(album, r.get("collectionName", "")) >= 0.8:
             s += 0.05
-        if s > best_s:
-            best, best_s = r, s
-    if best is None or best_s < MIN_SCORE:
+        scored.append((s, r))
+    if not scored:
         return None
+    best_s = max(s for s, _r in scored)
+    if best_s < MIN_SCORE:
+        return None
+    pick = [r for s, r in scored if s >= best_s - TIE]
+    if not album:
+        pick.sort(key=lambda r: (not_original(r.get("collectionName", ""), r.get("collectionArtistName", "")),
+                                 str(r.get("releaseDate") or "9999")))
+    else:
+        pick.sort(key=lambda r: -similarity(album, r.get("collectionName", "")))
+    best = pick[0]
     art = best.get("artworkUrl100") or best.get("artworkUrl60") or ""
     art = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", f"/{COVER_SIZE}x{COVER_SIZE}bb.jpg", art)
     return {"artist": best.get("artistName", ""), "title": best.get("trackName", ""),
@@ -120,25 +152,49 @@ def itunes_search(artist: str, title: str, album: str = "") -> dict | None:
             "art": art, "source": "iTunes"}
 
 
+_KIND = {"album": 0, "ep": 1, "single": 2}
+
+
 def musicbrainz_cover(artist: str, title: str, album: str = "") -> dict | None:
-    """Release of the song on MusicBrainz with a front cover on the Cover Art Archive."""
+    """The song's original release on MusicBrainz: the earliest official
+    album (else EP, else single) with it — compilations, live albums,
+    soundtracks and remixes left out — and its front cover on the Cover Art
+    Archive (that release's, else its release group's)."""
     q = f'recording:"{title}"' + (f' AND artist:"{artist}"' if artist else "")
     if album:
         q += f' AND release:"{album}"'
     data = get_json("https://musicbrainz.org/ws/2/recording?" + urllib.parse.urlencode(
-        {"query": q, "fmt": "json", "limit": 10})) or {}
+        {"query": q, "fmt": "json", "limit": 25})) or {}
+    cands = []
     for rec in data.get("recordings") or []:
-        credit = " ".join(c.get("name", "") for c in rec.get("artist-credit") or [])
+        credit = " ".join(c.get("name", "") + c.get("joinphrase", "") for c in rec.get("artist-credit") or [])
         if score(artist, title, credit, rec.get("title", "")) < MIN_SCORE:
             continue
         for rel in rec.get("releases") or []:
             rid = rel.get("id")
-            if rid:
-                return {"artist": credit, "title": rec.get("title", ""), "album": rel.get("title", ""),
-                        "year": str(rel.get("date", ""))[:4],
-                        "art": f"https://coverartarchive.org/release/{rid}/front-500",
-                        "source": "Cover Art Archive"}
-    return None
+            rg = rel.get("release-group") or {}
+            kind = str(rg.get("primary-type") or "").lower()
+            sec = {str(x).lower() for x in rg.get("secondary-types") or []}
+            if not rid or (rel.get("status") and rel.get("status") != "Official"):
+                continue
+            if album:
+                rank = (0 if similarity(album, rel.get("title", "")) >= 0.8 else 1,)
+            else:
+                if sec & SKIP_TYPES or kind not in _KIND:
+                    continue
+                rank = ()
+            date = str(rel.get("date") or "")
+            cands.append((rank + (date[:4] if date else "9999", _KIND.get(kind, 3), date or "9999"),
+                          credit.strip(), rec.get("title", ""), rel, rg))
+    if not cands:
+        return None
+    _r, credit, rtitle, rel, rg = min(cands, key=lambda c: c[0])
+    arts = [f"https://coverartarchive.org/release/{rel['id']}/front-500"]
+    if rg.get("id"):
+        arts.append(f"https://coverartarchive.org/release-group/{rg['id']}/front-500")
+    return {"artist": credit, "title": rtitle, "album": rel.get("title", ""),
+            "year": str(rel.get("date", ""))[:4], "art": arts[0], "arts": arts,
+            "source": "MusicBrainz / Cover Art Archive"}
 
 
 # ── lyrics ──────────────────────────────────────────────────────────────
@@ -230,31 +286,44 @@ def fetch(folder: str | Path, artist: str, title: str, album: str = "", duration
 
     have_cover = any((folder / n).is_file() for n in ("cover.jpg", "cover.jpeg", "cover.png", "cover.dds"))
     if cover or not album:
-        match = None
-        for finder in (itunes_search, musicbrainz_cover):
+        # the original album first (MusicBrainz knows release types and dates), then iTunes
+        matches = []
+        for finder in (musicbrainz_cover, itunes_search):
             try:
-                match = finder(artist, title, album)
+                m = finder(artist, title, album)
             except Exception as e:  # noqa: BLE001 — network / service trouble
                 res["notes"].append(f"{finder.__name__.split('_')[0]}: {_why(e)}")
-                match = None
-            if match:
-                break
-        if match:
-            res["album"], res["year"] = match.get("album", ""), match.get("year", "")
+                m = None
+            if m:
+                matches.append(m)
+            if m and (have_cover or not cover):
+                break                      # album / year are enough
+        if matches:
+            first = matches[0]
+            res["album"], res["year"] = first.get("album", ""), first.get("year", "")
             if cover and have_cover:
                 res["notes"].append("cover: the folder already has one (kept)")
-            elif cover and match.get("art"):
-                try:
-                    data = get_bytes(match["art"])
-                    if len(data) > 1000 and data[:3] in (b"\xff\xd8\xff", b"\x89PN"):
-                        name = COVER_NAME if data[:3] == b"\xff\xd8\xff" else "cover.png"
-                        (folder / name).write_bytes(data)
-                        res["cover"] = name
-                        log(f"Album art: {match['album'] or who} ({match['source']}) → {name}")
-                    else:
-                        res["notes"].append("cover: the image wasn't a JPEG/PNG")
-                except Exception as e:  # noqa: BLE001
-                    res["notes"].append(f"cover: {_why(e)}")
+            elif cover:
+                errs = []
+                for m in matches:
+                    for url in m.get("arts") or ([m["art"]] if m.get("art") else []):
+                        try:
+                            data = get_bytes(url)
+                        except Exception as e:  # noqa: BLE001
+                            errs.append(f"{m['source']}: {_why(e)}")
+                            continue
+                        if len(data) > 1000 and data[:3] in (b"\xff\xd8\xff", b"\x89PN"):
+                            name = COVER_NAME if data[:3] == b"\xff\xd8\xff" else "cover.png"
+                            (folder / name).write_bytes(data)
+                            res["cover"] = name
+                            log(f"Album art: {m['album'] or who}" + (f" ({m['year']})" if m.get("year") else "")
+                                + f" ({m['source']}) → {name}")
+                            break
+                        errs.append(f"{m['source']}: the image wasn't a JPEG/PNG")
+                    if res["cover"]:
+                        break
+                if not res["cover"]:
+                    res["notes"].append("cover: " + ("; ".join(errs) if errs else f"no image for {who}"))
         elif cover and not have_cover:
             res["notes"].append(f"cover: nothing found for {who}")
 

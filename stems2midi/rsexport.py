@@ -279,6 +279,13 @@ def make_parts(beat_map, notes: list[dict], bars_per_phrase: int = 8) -> list[Pa
     end_t = next((t for t in downs if t >= last - 1e-6), beat_map[-1][0])
     if parts:
         parts[-1].end = end_t
+        # COUNT (before the first part) must stay empty: the first note in the
+        # first bar → the first part starts on the beat before that note
+        t0 = beat_map[0][0]
+        if parts[0].start <= t0 + 1e-6 and first > t0 + 1e-3:
+            later = [t for t, _m in beat_map if t0 + 1e-3 < t <= first + 1e-3]
+            if later:
+                parts[0].start = later[-1]
     parts.append(Part("noguitar", end_t, end_t))
     return parts
 
@@ -756,6 +763,21 @@ def render(payload: dict, fallback_name: str = "", **meta) -> tuple[str, list[st
     return xml_text, warns
 
 
+def first_phrase_notes(xml_text: str) -> int:
+    """Notes before the second phrase iteration — DLC Builder wants none
+    (the first phrase, COUNT, is the count-in)."""
+    try:
+        root = ET.fromstring(xml_text.encode("utf-8"))
+        its = sorted(float(i.get("time")) for i in root.iter("phraseIteration"))
+        lv = root.find("levels/level")
+        times = [float(n.get("time")) for n in lv.iter("note")] + [float(c.get("time")) for c in lv.iter("chord")]
+    except (ET.ParseError, TypeError, ValueError, AttributeError):
+        return 0
+    if len(its) < 2:
+        return 0
+    return sum(1 for t in times if t < its[1] - 1e-4)
+
+
 def write_xml(notes_path, out_path=None, **meta) -> tuple[Path, list[str]]:
     """Export ``bass.notes.json`` (or a result folder holding it) to
     ``bass_RS2.xml`` beside it. Missing artist/title come from what the
@@ -776,6 +798,11 @@ def write_xml(notes_path, out_path=None, **meta) -> tuple[Path, list[str]]:
         except (OSError, ValueError):
             pass
     xml_text, warns = render(payload, fallback_name=src.parent.name, **meta)
+    n_first = first_phrase_notes(xml_text)
+    if n_first:
+        warns.append(f"{n_first} note(s) in the first phrase: the song starts with notes in its first beat, "
+                     "and DLC Builder wants that phrase empty (\"first phrase has notes\") — give the chart a "
+                     "lead-in (lead_silence / --shift, e.g. 5 s) or delete those notes in EOF.")
     out = Path(out_path) if out_path else src.parent / XML_NAME
     out.write_text(xml_text, encoding="utf-8")
     if meta.get("arrangement", "Bass") == "Bass" and wants_rhythm5(payload, five):

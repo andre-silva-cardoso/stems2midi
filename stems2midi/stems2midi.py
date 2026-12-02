@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.7.0"
+__version__ = "1.7.1"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -1067,6 +1067,44 @@ def merge_weak_repeats(notes: list[Note], onset_env: np.ndarray, hop_s: float,
     return out
 
 
+DOUBLE_MAX_S = 0.08          # same note twice within this (and < 0.6 of a 1/16): one attack heard twice
+
+
+def merge_double_attacks(notes: list[Note], beats=None, bpm: float = 0.0,
+                         max_gap: float = DOUBLE_MAX_S) -> tuple[list[Note], int]:
+    """The same note started twice a few tens of ms apart (a 1/32 or less at
+    the song's tempo) is one attack heard twice — the pick / fret noise just
+    before the note, or a wobble right after it. Kept: the start nearer the
+    beat grid (1/16), else the later one (the earlier is usually the noise).
+    Returns (notes, merged)."""
+    if len(notes) < 2:
+        return notes, 0
+    b = np.asarray(beats if beats is not None else [], float)
+    step = float(np.median(np.diff(b))) if len(b) > 1 else (60.0 / bpm if bpm else 0.5)
+    lim = min(max_gap, 0.6 * step / 4)
+    grid = None
+    if len(b) > 1:
+        pre = np.arange(b[0] - step, notes[0].start - step, -step)[::-1]
+        post = np.arange(b[-1] + step, notes[-1].end + step, step)
+        bb = np.concatenate([pre, b, post])
+        grid = np.sort(np.concatenate([bb] + [bb[:-1] + k * np.diff(bb) for k in (0.25, 0.5, 0.75)]))
+
+    def off(t):
+        return float(np.min(np.abs(grid - t))) if grid is not None and len(grid) else 0.0
+    out: list[Note] = []
+    merged = 0
+    for n in sorted(notes, key=lambda x: x.start):
+        if out and n.pitch == out[-1].pitch and 0 < n.start - out[-1].start < lim:
+            a = out[-1]
+            keep_first = grid is not None and off(a.start) + 0.01 < off(n.start)
+            base = a if keep_first else n
+            out[-1] = replace(base, start=base.start, end=max(a.end, n.end), velocity=max(a.velocity, n.velocity))
+            merged += 1
+            continue
+        out.append(n)
+    return out, merged
+
+
 def make_monophonic(notes: list[Note], prefer: str = "low") -> list[Note]:
     """Collapse overlapping notes into a single line. For bass, overlaps are
     usually octave/harmonic ghosts, so the lowest note wins by default."""
@@ -1955,6 +1993,13 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 report(_st + f * share, s, f"[{stem}] {m}")
 
             sub(0.0, "transcribe", f"Transcribing with {engine}…")
+
+            def no_doubles(ns, _stem=stem):
+                ns, k = merge_double_attacks(ns, beats, bpm)
+                if k:
+                    res.warnings.append(f"[{_stem}] {k} note(s) heard twice in a row a few ms apart (one attack, "
+                                        "pick / fret noise) merged into one.")
+                return ns
             # a Guitar Pro / MIDI / MusicXML file for this stem: bass (--sections-from /
             # --notes-from) or the lead guitar (--lead-sections-from / --lead-notes-from)
             if stem == "bass":
@@ -1975,9 +2020,9 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 sub(0.05, "transcribe", f"Reading the examples in {Path(sec_file).name}…")
                 raw, gp = _sibling("notesimport").read_gp(sec_file, nf_track, kind)
                 tab_tuning, gp_strings, auto_tuning = _gp_tuning(gp, tab_tuning, auto_tuning, res, guitar=lead)
-                auto = transcribe_pyin(y_m, sr, lo, hi, opts.min_note_ms,
-                                       progress=lambda f, st, m: sub(0.1 + 0.6 * f, st, m),
-                                       sustained=opts.sustained)
+                auto = no_doubles(transcribe_pyin(y_m, sr, lo, hi, opts.min_note_ms,
+                                                  progress=lambda f, st, m: sub(0.1 + 0.6 * f, st, m),
+                                                  sustained=opts.sustained))
                 sub(0.75, "transcribe", "Finding where each example is played…")
                 gs_mod = _sibling("gpsections")
                 placed = gs_mod.place(raw, gp, y_m, sr, beats, bpm, allowed=_sibling("chart_tools").RS_SECTIONS,
@@ -2011,9 +2056,9 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                         + ", ".join(f"{_mmss(a)}-{_mmss(b)}" for a, b in imp["unmatched"]) + ".")
                 notes = file_notes
                 if engine == "pyin+file":
-                    auto = transcribe_pyin(stems_audio[stem].mean(axis=0), sr, lo, hi, opts.min_note_ms,
-                                           progress=lambda f, st, m: sub(0.1 + 0.7 * f, st, m),
-                                           sustained=opts.sustained)
+                    auto = no_doubles(transcribe_pyin(stems_audio[stem].mean(axis=0), sr, lo, hi, opts.min_note_ms,
+                                                      progress=lambda f, st, m: sub(0.1 + 0.7 * f, st, m),
+                                                      sustained=opts.sustained))
                     dur = mix_mono.shape[-1] / sr
                     bars = song_bars(auto, beats, bpm, dur, opts.rs_shift)
                     if use.lower() == "doubtful":
@@ -2051,8 +2096,8 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     res.warnings.append("Few of those notes fall on an attack of the stem — is it the same "
                                         "song / version? Check the result in EOF.")
             elif engine == "pyin":
-                notes = transcribe_pyin(stems_audio[stem].mean(axis=0), sr, lo, hi,
-                                        opts.min_note_ms, progress=sub, sustained=opts.sustained)
+                notes = no_doubles(transcribe_pyin(stems_audio[stem].mean(axis=0), sr, lo, hi,
+                                                   opts.min_note_ms, progress=sub, sustained=opts.sustained))
             else:
                 src = out / res.stems[stem] if stem in res.stems else None
                 tmp = None

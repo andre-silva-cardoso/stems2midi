@@ -262,12 +262,14 @@ PROJETO DO DLC BUILDER, CAPA E LETRA
   mudou no DLC Builder (tons, preview, volumes). Para não o fazer: --no-dlc-project
 • Com --skip-separation (stem de outro separador) o áudio fica por indicar no DLC Builder.
 • Capa e letra da web:  --fetch-meta   (no FeedBack: "look up album art and lyrics")
-    capa  → cover.jpg   (iTunes, ou MusicBrainz / Cover Art Archive)
+    capa  → cover.jpg   a do álbum original: MusicBrainz / Cover Art Archive (o álbum oficial
+                        mais antigo com a música, sem compilações nem ao vivo), senão iTunes
+                        (preferindo o álbum original ao "Greatest Hits", ao vivo ou remaster)
     letra → lyrics.txt  (LRCLIB, lrclib.net; lyrics.lrc se tiver tempos por linha)
   Procura pelo artista e título do nome do ficheiro ("Artista - Título.mp3"; números de faixa
   e acentos não atrapalham). Sem --lyrics, a letra encontrada é alinhada com a voz: confira-a,
   corrija o lyrics.txt e corra na pasta com --lyrics lyrics.txt para refazer. Também preenche
-  álbum e ano se faltarem. Ficheiros que já estejam na pasta não são substituídos.
+  álbum e ano (do álbum original) se faltarem. Ficheiros que já estejam na pasta não são substituídos.
   O Genius não tem API de letras e os termos dele não permitem descarregá-las.
 
 REVISÃO (compassos a verificar)
@@ -379,6 +381,12 @@ PROBLEMAS
 • Ficheiros M4A/AAC/WMA: instale o ffmpeg (winget install ffmpeg).
 • Placa com pouca memória (≤4 GB): a ferramenta passa sozinha para CPU se faltar memória;
   ou use  --model htdemucs  (mais leve).
+• DLC Builder: "first phrase has notes" (a primeira frase tem notas): desde a 1.7.1 a frase COUNT
+  fica sempre vazia. Volte a correr na pasta do resultado (ou o XML do lead / baixo) para o
+  refazer. Se a música tem notas logo na primeira batida, dê-lhe silêncio inicial
+  (lead_silence = 5 no stems2midi.ini, ou --shift 5).
+• Uma nota repetida muito rápida que não se ouve (a mesma nota duas vezes a poucos ms): desde a
+  1.7.1 passa a ser uma só (era o ruído da palheta / do traste antes da nota).
 • Reinstalar do zero: INSTALAR.bat -Force
 • Desinstalar: apague esta pasta (e o atalho). A variável STEMS2MIDI_PYTHON pode ser removida em
   Definições → Sistema → Acerca de → Definições avançadas → Variáveis de ambiente.
