@@ -316,10 +316,18 @@ if ($Update -and -not $Local) {
         Write-Host "  stems2midi — atualização a partir de $src" -ForegroundColor White
         $tmpZip = Join-Path $env:TEMP "stems2midi-update.zip"
         $tmpDir = Join-Path $env:TEMP "stems2midi-update"
+        $got = $false
         try {
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             Invoke-WebRequest -Uri (Direct-Url $src) -OutFile $tmpZip -UseBasicParsing -ErrorAction Stop
-        } catch { Fail "Não consegui descarregar o .zip: $_" }
+            $got = $true
+        } catch {
+            if ($Url -or -not (Test-Path $Core)) { Fail "Não consegui descarregar o .zip: $_" }
+            # o link guardado não responde (sem rede, GitHub bloqueado…): usar os ficheiros desta pasta
+            Warn "Não consegui descarregar de $src ($($_.Exception.Message)) — uso os ficheiros desta pasta."
+        }
+    }
+    if ($src -and $got) {
         $head = [IO.File]::ReadAllBytes($tmpZip)[0..1]
         if (-not ($head[0] -eq 0x50 -and $head[1] -eq 0x4B)) {
             Fail "O link não deu o .zip (deu uma página). No Google Drive: Partilhar → 'Qualquer pessoa com o link'."
@@ -335,6 +343,9 @@ if ($Update -and -not $Local) {
         $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $ps.FullName, "-Update", "-Local", "-InstallDir", $inst)
         if ($FeedBackDir) { $args2 += @("-FeedBackDir", $FeedBackDir) }
         if ($Yes) { $args2 += "-Yes" }
+        if ($Roformer) { $args2 += "-Roformer" }
+        if ($BeatThis) { $args2 += "-BeatThis" }
+        if ($TabView) { $args2 += "-TabView" }
         try { Stop-Transcript | Out-Null } catch { }
         & powershell.exe @args2
         exit $LASTEXITCODE

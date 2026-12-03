@@ -1068,6 +1068,7 @@ key press. While any song plays in FeedBack — 2D highway, 3D highway or
 | **N** | a note is missing here |
 | **Z** | undo the last mark |
 | **L** | the list: loop a bar (▶), set a mark as fine (✓), delete it, add a note; *Export* |
+| **T** | switch to Tab View and back (the desktop build hides Tab View from the Visualization list) |
 
 A short message confirms each mark (bar, string, fret, note name). With
 FeedBack's note detection on, the notes you miss are collected too and count as

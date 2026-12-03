@@ -991,7 +991,11 @@ async function checkTabView() {
     } else if (typeof window.feedBackViz_tabview !== 'function' && typeof window.slopsmithViz_tabview !== 'function') {
         msg = 'Tab View: loaded, but its script did not run in this window — restart FeedBack.';
     } else {
-        msg = 'Tab View: ready — in the player pick “Tab View” under Visualization (it shows .feedpak songs, not .psarc).';
+        const hidden = typeof window._vizHiddenInPicker === 'function' && window._vizHiddenInPicker('tabview');
+        msg = hidden
+            ? 'Tab View: ready — this FeedBack hides it from the Visualization list: press T in the player (or ' +
+              'Tab View ⇄ in the L list) to switch to it and back. It shows .feedpak songs, not .psarc.'
+            : 'Tab View: ready — in the player pick “Tab View” under Visualization, or press T (.feedpak songs, not .psarc).';
     }
     el.innerHTML = esc(msg) + (btn ? ' <button class="s2m-btn" type="button" id="s2m-tv-on">Turn on</button>' : '');
     const b = $('#s2m-tv-on');
@@ -1212,7 +1216,7 @@ function build() {
     const css = 'position:absolute;z-index:60;font:13px system-ui,sans-serif;color:#f3f4f6;';
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.title = 'Notes marked as wrong (stems2midi): X wrong · N missing · Z undo · L list';
+    chip.title = 'Notes marked as wrong (stems2midi): X wrong · N missing · Z undo · L list · T Tab View';
     chip.style.cssText = css + 'top:104px;right:16px;background:rgba(127,29,29,.85);border:1px solid #f87171;'
         + 'border-radius:999px;padding:3px 10px;cursor:pointer;';
     chip.hidden = true;
@@ -1269,13 +1273,14 @@ function render() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
         <b>Marked notes — ${esc(song ? (song.title || song.file) : '')} (${esc(song ? song.arr : '')})</b>
         <button data-act="close" title="Close (L)">✕</button></div>
-      <div style="color:#9ca3af;font-size:12px;margin-bottom:6px">X wrong note · N missing note · Z undo · L this list.
+      <div style="color:#9ca3af;font-size:12px;margin-bottom:6px">X wrong note · N missing note · Z undo · L this list · T Tab View.
         ${pref('auto', true) ? 'Notes you miss with note detection on count from 2 plays.' : ''}</div>
       ${marks.length ? `<table style="width:100%;border-collapse:collapse">
         <tr style="color:#9ca3af;text-align:left"><th>Bar</th><th>Time</th><th>What</th><th></th></tr>${rows}</table>`
         : '<p style="color:#9ca3af">Nothing marked yet: press X right after a wrong note.</p>'}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
         <button data-act="export">Export to the stems2midi folder</button>
+        <button data-act="tabview" title="T">Tab View ⇄</button>
         <button data-act="clearloop">Stop loop</button>
         <label style="font-size:12px;color:#9ca3af"><input type="checkbox" data-act="auto" ${pref('auto', true) ? 'checked' : ''}> collect detection misses</label>
         <label style="font-size:12px;color:#9ca3af"><input type="checkbox" data-act="on" ${enabled() ? 'checked' : ''}> marking keys on</label>
@@ -1303,6 +1308,7 @@ async function onPanelClick(e) {
     if (act === 'close') { togglePanel(false); return; }
     if (act === 'clearloop') { try { bus.clearLoop(); } catch (_) { /* old core */ } return; }
     if (act === 'export') { exportMarks(); return; }
+    if (act === 'tabview') { toggleTabView(); return; }
     const tr = btn.closest('tr[data-id]');
     const m = tr && marks.find((x) => x.id === tr.dataset.id);
     if (!m) return;
@@ -1356,16 +1362,38 @@ async function onLoaded() {
 bus.on('song:loaded', onLoaded);
 bus.on('note:miss', onMiss);
 
+// Tab View: this FeedBack build hides it from the Visualization list (the view
+// itself works when selected) — T switches to it and back.
+function vizNow() { try { return localStorage.getItem('vizSelection') || ''; } catch (_) { return ''; } }
+function toggleTabView() {
+    if (typeof window.setViz !== 'function') { toast('This FeedBack has no view switch for plugins'); return; }
+    if (typeof window.feedBackViz_tabview !== 'function') {
+        toast('Tab View is not loaded (Plugins → Tab View on, then restart FeedBack)'); return;
+    }
+    const cur = vizNow();
+    if (cur === 'tabview') {
+        let back = 'highway_3d';
+        try { back = localStorage.getItem(LSK + 'prevViz') || back; } catch (_) { /* default */ }
+        window.setViz(back === 'tabview' ? 'highway_3d' : back);
+        toast('Back to ' + (back === 'default' ? '2D highway' : back.replace(/_/g, ' ')) + ' (T: Tab View)');
+    } else {
+        try { localStorage.setItem(LSK + 'prevViz', cur || 'highway_3d'); } catch (_) { /* fine */ }
+        window.setViz('tabview');
+        toast('Tab View (T: back) — .feedpak songs only');
+    }
+}
+
 const KEYS = [
     ['x', 'stems2midi: mark the note just played as wrong', () => add('wrong')],
     ['n', 'stems2midi: mark a missing note here', () => add('missing')],
     ['z', 'stems2midi: undo the last mark', () => undoLast()],
     ['l', 'stems2midi: list of marked notes', () => togglePanel()],
+    ['t', 'stems2midi: switch to Tab View and back', () => toggleTabView()],
 ];
 if (typeof window.registerShortcut === 'function') {
     for (const [key, description, handler] of KEYS) {
         window.registerShortcut({ key, description, scope: 'player', handler,
-                                  condition: () => !!song && (enabled() || key === 'l') });
+                                  condition: () => !!song && (enabled() || key === 'l' || key === 't') });
     }
 } else {
     document.addEventListener('keydown', (e) => {
@@ -1375,7 +1403,7 @@ if (typeof window.registerShortcut === 'function') {
         const p = document.getElementById('player');
         if (!p || p.offsetParent === null) return;
         const hit = KEYS.find(([k]) => k === e.key);
-        if (hit && (enabled() || hit[0] === 'l')) { e.preventDefault(); hit[2](); }
+        if (hit && (enabled() || hit[0] === 'l' || hit[0] === 't')) { e.preventDefault(); hit[2](); }
     });
 }
 if (bus.currentSong) onLoaded();
