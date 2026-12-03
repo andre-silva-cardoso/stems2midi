@@ -122,3 +122,29 @@ def test_feedpak_knows_its_folder(tmp_path):
     path, _w = fp.build(folder, {"artist": "Band", "title": "Song"}, 2.0, song_audio="song_lead2s.ogg")
     info = mk.pack_info(path)
     assert info["folder"] == str(Path(folder).resolve()) and info["shift"] == 2.0
+
+
+def test_clear_moves_the_list_to_the_archive():
+    mk.save(SONG, "Bass", {"title": "Embora Doa", "chart": "444:123"}, _marks())
+    assert mk.load(SONG, "Bass")["song"]["chart"] == "444:123"
+    name = mk.clear(SONG, "Bass")
+    assert name.endswith(".json") and (mk.marks_dir() / "archive" / name).is_file()
+    assert mk.load(SONG, "Bass")["marks"] == [] and mk.all_songs() == []
+    assert mk.clear(SONG, "Bass") == ""
+
+
+def test_route_clear(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    import logging
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import routes
+    app = FastAPI()
+    routes.setup(app, {"config_dir": tmp_path / "cfg", "log": logging.getLogger("test")})
+    c = TestClient(app)
+    base = "/api/plugins/stems2midi/marks"
+    c.put(base, json={"file": SONG, "arr": "Bass", "song": {"title": "T", "chart": "10:5"}, "marks": _marks()})
+    assert c.get(base, params={"file": SONG, "arr": "Bass"}).json()["song"]["chart"] == "10:5"
+    assert c.post(base + "/clear", json={"file": SONG, "arr": "Bass"}).json()["archived"]
+    assert c.get(base, params={"file": SONG, "arr": "Bass"}).json()["marks"] == []

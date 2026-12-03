@@ -1013,7 +1013,7 @@ def setup(app, context):
             return JSONResponse({"error": "too many marks"}, 400)
         song = body.get("song") if isinstance(body.get("song"), dict) else {}
         data = _marks().save(f, a, {k: clean_text(v, 200) if isinstance(v, str) else v
-                                    for k, v in song.items() if k in ("title", "artist", "tuning", "format")}, marks)
+                                    for k, v in song.items() if k in ("title", "artist", "tuning", "format", "chart")}, marks)
         return {"ok": True, "count": len(data["marks"])}
 
     @router.get("/tabview")
@@ -1023,6 +1023,12 @@ def setup(app, context):
         need = ("plugin.json", "screen.js", "routes.py", "rs2gp.py")
         return {"dir": str(d), "exists": d.is_dir(),
                 "missing": [f for f in need if not (d / f).is_file()] if d.is_dir() else list(need)}
+
+    @router.post("/marks/clear")
+    async def clear_marks(request: Request):
+        body = await request.json()
+        f, a = _song_args(body if isinstance(body, dict) else {})
+        return {"ok": True, "archived": _marks().clear(f, a)}
 
     @router.get("/marks/all")
     def all_marks():

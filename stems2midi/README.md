@@ -1069,6 +1069,13 @@ key press. While any song plays in FeedBack — 2D highway, 3D highway or
 | **Z** | undo the last mark |
 | **L** | the list: loop a bar (▶), set a mark as fine (✓), delete it, add a note; *Export* |
 | **T** | switch to Tab View and back (the desktop build hides Tab View from the Visualization list) |
+| **D** | switch to the 2D highway and back (hidden from that list too) |
+
+**Starting over**: *Clear all* in the list (click twice) or *Clear* on the
+plugin screen empties a song's marks; the old list is kept in
+`marks\archive\`. The marks remember the chart they were made on (its notes
+and times): when you play a new `.feedpak` / psarc of the song, a message and
+a banner in the list say the chart changed, so you can clear them or keep them.
 
 A short message confirms each mark (bar, string, fret, note name). With
 FeedBack's note detection on, the notes you miss are collected too and count as

@@ -133,6 +133,19 @@ def save(filename: str, arrangement: str, song: dict, marks: list) -> dict:
     return data
 
 
+def clear(filename: str, arrangement: str) -> str:
+    """Start over: the song's marks move to marks/archive/ (kept, out of the
+    way) and the list is empty. Returns the archive file name ("" if none)."""
+    p = marks_dir() / song_key(filename, arrangement)
+    if not p.is_file():
+        return ""
+    arch = marks_dir() / "archive"
+    arch.mkdir(parents=True, exist_ok=True)
+    dest = arch / f"{p.stem}.{time.strftime('%Y%m%d-%H%M%S')}.json"
+    os.replace(p, dest)
+    return dest.name
+
+
 def all_songs() -> list[dict]:
     """[{filename, arrangement, title, artist, wrong, missing, miss, updated}] newest first."""
     out = []

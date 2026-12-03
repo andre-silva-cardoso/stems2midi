@@ -950,7 +950,17 @@ async function loadMarks() {
         <th title="Missed while playing with note detection (counted from 2 plays)">Missed</th><th></th></tr>
       ${songs.map((s, i) => `<tr><td>${esc(s.artist ? s.artist + ' - ' + s.title : (s.title || s.filename))}</td>
         <td>${esc(s.arrangement)}</td><td>${s.wrong}</td><td>${s.missing}</td><td>${s.miss}</td>
-        <td><button class="s2m-btn" type="button" data-mexport="${i}">Export</button></td></tr>`).join('')}</table>`;
+        <td><button class="s2m-btn" type="button" data-mexport="${i}">Export</button>
+            <button class="s2m-btn" type="button" data-mclear="${i}" title="Start over (the list is kept in the archive)">Clear</button></td></tr>`).join('')}</table>`;
+    box.querySelectorAll('[data-mclear]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Sure?'; return; }
+        const s = songs[Number(b.dataset.mclear)];
+        try {
+            await api('/marks/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ file: s.filename, arr: s.arrangement }) });
+        } catch (_) { /* list refresh shows the state */ }
+        loadMarks();
+    }));
     box.querySelectorAll('[data-mexport]').forEach((b) => b.addEventListener('click', async () => {
         const s = songs[Number(b.dataset.mexport)];
         const out = $('#s2m-marks-out');
@@ -1136,14 +1146,45 @@ function describe(m) {
 }
 
 // ── marks ───────────────────────────────────────────────────────────────
+// the chart the marks were made on: notes + chords and their times. A new
+// .feedpak / psarc of the song changes it → the marks may not fit any more.
+function chartPrint() {
+    const h = hw();
+    if (!h) return '';
+    const ev = [...((h.getNotes && h.getNotes()) || []), ...((h.getChords && h.getChords()) || [])];
+    if (!ev.length) return '';
+    let sum = 0;
+    for (const e of ev) sum += Math.round((e.t || 0) * 100) * ((e.s ?? 0) + 1) + (e.f || 0);
+    return ev.length + ':' + (sum % 1000003);
+}
+function songMeta() {
+    return { title: song.title, artist: song.artist, chart: song.chart || '' };
+}
+let clearArmed = 0;
+async function clearAll() {
+    if (!song) return;
+    if (Date.now() - clearArmed > 4000) {          // two clicks: no browser dialog in the player
+        clearArmed = Date.now();
+        toast(`Click "Clear all" again to start over (${marks.length} marks kept in the archive)`);
+        return;
+    }
+    clearArmed = 0;
+    clearTimeout(saveTimer);
+    try {
+        await fetch(API + '/marks/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ file: song.file, arr: song.arr }) });
+    } catch (_) { toast('Not cleared (no connection to FeedBack)'); return; }
+    marks = []; undo = []; missSeen.clear(); song.changed = false;
+    toast('Marks cleared — the old list is in the archive');
+    render();
+}
 function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         if (!song) return;
         fetch(API + '/marks', {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: song.file, arr: song.arr, song: { title: song.title, artist: song.artist },
-                                   marks }),
+            body: JSON.stringify({ file: song.file, arr: song.arr, song: songMeta(), marks }),
         }).catch(() => toast('Marks not saved (no connection to FeedBack)'));
     }, 800);
 }
@@ -1273,7 +1314,10 @@ function render() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
         <b>Marked notes — ${esc(song ? (song.title || song.file) : '')} (${esc(song ? song.arr : '')})</b>
         <button data-act="close" title="Close (L)">✕</button></div>
-      <div style="color:#9ca3af;font-size:12px;margin-bottom:6px">X wrong note · N missing note · Z undo · L this list · T Tab View.
+      ${song && song.changed ? `<div style="background:#78350f;border:1px solid #f59e0b;border-radius:6px;padding:4px 8px;margin-bottom:6px;font-size:12px">
+        The chart changed since these marks were made (a new .feedpak / psarc?) — their bars and notes may not fit:
+        <b>Clear all</b> to start over, or keep them.</div>` : ''}
+      <div style="color:#9ca3af;font-size:12px;margin-bottom:6px">X wrong note · N missing note · Z undo · L this list · T Tab View · D 2D highway.
         ${pref('auto', true) ? 'Notes you miss with note detection on count from 2 plays.' : ''}</div>
       ${marks.length ? `<table style="width:100%;border-collapse:collapse">
         <tr style="color:#9ca3af;text-align:left"><th>Bar</th><th>Time</th><th>What</th><th></th></tr>${rows}</table>`
@@ -1281,6 +1325,8 @@ function render() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
         <button data-act="export">Export to the stems2midi folder</button>
         <button data-act="tabview" title="T">Tab View ⇄</button>
+        <button data-act="hw2d" title="D">2D ⇄</button>
+        <button data-act="clearall" title="Start over: the list goes to the archive">Clear all</button>
         <button data-act="clearloop">Stop loop</button>
         <label style="font-size:12px;color:#9ca3af"><input type="checkbox" data-act="auto" ${pref('auto', true) ? 'checked' : ''}> collect detection misses</label>
         <label style="font-size:12px;color:#9ca3af"><input type="checkbox" data-act="on" ${enabled() ? 'checked' : ''}> marking keys on</label>
@@ -1309,6 +1355,8 @@ async function onPanelClick(e) {
     if (act === 'clearloop') { try { bus.clearLoop(); } catch (_) { /* old core */ } return; }
     if (act === 'export') { exportMarks(); return; }
     if (act === 'tabview') { toggleTabView(); return; }
+    if (act === 'hw2d') { toggleView('default', '2D highway'); return; }
+    if (act === 'clearall') { clearAll(); return; }
     const tr = btn.closest('tr[data-id]');
     const m = tr && marks.find((x) => x.id === tr.dataset.id);
     if (!m) return;
@@ -1326,7 +1374,7 @@ async function exportMarks() {
     try {
         await fetch(API + '/marks', {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: song.file, arr: song.arr, song: { title: song.title, artist: song.artist }, marks }),
+            body: JSON.stringify({ file: song.file, arr: song.arr, song: songMeta(), marks }),
         });
         const r = await fetch(API + '/marks/export', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1344,6 +1392,8 @@ async function exportMarks() {
 }
 
 // ── the song ────────────────────────────────────────────────────────────
+let stored = null;                 // the chart print saved with the marks
+let loadedMarks = false;
 async function onLoaded() {
     const cs = bus.currentSong;
     if (!cs || !cs.filename) { song = null; render(); return; }
@@ -1351,37 +1401,60 @@ async function onLoaded() {
     song = { file: cs.filename, arr, title: cs.title || '', artist: cs.artist || '',
              tuning: cs.tuning, capo: cs.capo,
              bass: /bass/i.test(arr) || (window.feedBack.isBassArrangement ? !!window.feedBack.isBassArrangement(arr) : false) };
-    marks = []; undo = []; missSeen.clear();
+    marks = []; undo = []; missSeen.clear(); stored = null; loadedMarks = false;
     try {
         const r = await fetch(`${API}/marks?file=${encodeURIComponent(song.file)}&arr=${encodeURIComponent(arr)}`);
         const j = await r.json();
-        if (song && song.file === cs.filename && song.arr === arr) marks = Array.isArray(j.marks) ? j.marks : [];
+        if (song && song.file === cs.filename && song.arr === arr) {
+            marks = Array.isArray(j.marks) ? j.marks : [];
+            stored = (j.song && j.song.chart) || null;
+        }
     } catch (_) { /* offline: start empty */ }
+    loadedMarks = true;
+    checkChart();                  // the chart may already be in (song:ready came first)
     render();
 }
 bus.on('song:loaded', onLoaded);
+function checkChart() {
+    if (!song || !loadedMarks) return;
+    const now = chartPrint();
+    if (!now) return;
+    song.chart = now;
+    if (marks.length && stored && stored !== now) {
+        song.changed = true;
+        toast(`The chart changed since these ${marks.length} marks — L: Clear all, or keep them`);
+    } else if (marks.length && !stored) {
+        save();                    // marks from before 1.8.4: remember this chart
+    }
+    stored = now;
+    render();
+}
+bus.on('song:ready', checkChart);
 bus.on('note:miss', onMiss);
 
 // Tab View: this FeedBack build hides it from the Visualization list (the view
 // itself works when selected) — T switches to it and back.
 function vizNow() { try { return localStorage.getItem('vizSelection') || ''; } catch (_) { return ''; } }
-function toggleTabView() {
+const VIEW_NAMES = { default: '2D highway', highway_3d: '3D highway', tabview: 'Tab View', venue: 'Venue' };
+function toggleView(id, label) {
     if (typeof window.setViz !== 'function') { toast('This FeedBack has no view switch for plugins'); return; }
-    if (typeof window.feedBackViz_tabview !== 'function') {
-        toast('Tab View is not loaded (Plugins → Tab View on, then restart FeedBack)'); return;
+    if (id !== 'default' && typeof window['feedBackViz_' + id] !== 'function') {
+        toast(`${label} is not loaded (Plugins → ${label} on, then restart FeedBack)`); return;
     }
     const cur = vizNow();
-    if (cur === 'tabview') {
+    if (cur === id) {
         let back = 'highway_3d';
         try { back = localStorage.getItem(LSK + 'prevViz') || back; } catch (_) { /* default */ }
-        window.setViz(back === 'tabview' ? 'highway_3d' : back);
-        toast('Back to ' + (back === 'default' ? '2D highway' : back.replace(/_/g, ' ')) + ' (T: Tab View)');
+        if (back === id) back = id === 'highway_3d' ? 'default' : 'highway_3d';
+        window.setViz(back);
+        toast('Back to ' + (VIEW_NAMES[back] || back.replace(/_/g, ' ')));
     } else {
         try { localStorage.setItem(LSK + 'prevViz', cur || 'highway_3d'); } catch (_) { /* fine */ }
-        window.setViz('tabview');
-        toast('Tab View (T: back) — .feedpak songs only');
+        window.setViz(id);
+        toast(label + (id === 'tabview' ? ' — .feedpak songs only' : '') + ' (same key: back)');
     }
 }
+function toggleTabView() { toggleView('tabview', 'Tab View'); }
 
 const KEYS = [
     ['x', 'stems2midi: mark the note just played as wrong', () => add('wrong')],
@@ -1389,11 +1462,12 @@ const KEYS = [
     ['z', 'stems2midi: undo the last mark', () => undoLast()],
     ['l', 'stems2midi: list of marked notes', () => togglePanel()],
     ['t', 'stems2midi: switch to Tab View and back', () => toggleTabView()],
+    ['d', 'stems2midi: switch to the 2D highway and back', () => toggleView('default', '2D highway')],
 ];
 if (typeof window.registerShortcut === 'function') {
     for (const [key, description, handler] of KEYS) {
         window.registerShortcut({ key, description, scope: 'player', handler,
-                                  condition: () => !!song && (enabled() || key === 'l' || key === 't') });
+                                  condition: () => !!song && (enabled() || 'ltd'.includes(key)) });
     }
 } else {
     document.addEventListener('keydown', (e) => {
@@ -1403,7 +1477,7 @@ if (typeof window.registerShortcut === 'function') {
         const p = document.getElementById('player');
         if (!p || p.offsetParent === null) return;
         const hit = KEYS.find(([k]) => k === e.key);
-        if (hit && (enabled() || hit[0] === 'l' || hit[0] === 't')) { e.preventDefault(); hit[2](); }
+        if (hit && (enabled() || 'ltd'.includes(hit[0]))) { e.preventDefault(); hit[2](); }
     });
 }
 if (bus.currentSong) onLoaded();

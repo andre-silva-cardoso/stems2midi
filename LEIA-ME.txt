@@ -381,6 +381,10 @@ MARCAR NOTAS ERRADAS A TOCAR (no FeedBack)
     Z  desfaz a última marca                         L  lista (repetir o compasso, "está bem",
                                                         apagar, escrever uma nota, Exportar)
     T  muda para o Tab View e volta (esta versão do FeedBack esconde-o da lista Visualization)
+    D  muda para a estrada 2D e volta (também escondida dessa lista)
+  Recomeçar: "Clear all" na lista L (dois cliques) ou "Clear" no ecrã "Stems → MIDI"; a lista
+  antiga fica guardada em %APPDATA%\stems2midi\marks\archive. Se tocar uma versão nova do
+  .feedpak / psarc, aparece um aviso de que o chart mudou desde as marcas.
   Com a deteção de notas do FeedBack ligada, as notas que falha também ficam registadas
   (contam a partir de 2 vezes). As marcas ficam guardadas por música e arranjo: pode tocar
   várias vezes e ir juntando. O ecrã "Stems → MIDI" mostra todas as músicas marcadas.
