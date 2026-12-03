@@ -968,12 +968,49 @@ async function loadMarks() {
     }));
 }
 
+// ── is FeedBack's Tab View plugin there and on? ────────────────────────
+async function checkTabView() {
+    const el = $('#s2m-tabview');
+    if (!el) return;
+    let rows = [], files = null;
+    try { rows = await (await fetch('/api/plugins')).json(); } catch (_) { return; }
+    try { files = await api('/tabview'); } catch (_) { /* older server */ }
+    const tv = (Array.isArray(rows) ? rows : (rows.plugins || [])).find((p) => p.id === 'tabview');
+    let msg, btn = false;
+    if (!tv) {
+        msg = files && files.exists
+            ? (files.missing.length ? `Tab View: its folder is incomplete (${files.missing.join(', ')} missing in ${files.dir}) — ATUALIZAR.bat -TabView after deleting it.`
+                                    : `Tab View: the folder is there (${files.dir}) but FeedBack didn't load it — restart FeedBack; if it stays away, FeedBack's log says why (search "tabview").`)
+            : 'Tab View: not installed — ATUALIZAR.bat -TabView, then restart FeedBack.';
+    } else if (tv.enabled === false || tv.status === 'disabled') {
+        msg = 'Tab View: installed but turned off.'; btn = true;
+    } else if (tv.status === 'failed') {
+        msg = `Tab View: FeedBack couldn't load it: ${tv.error || 'see its log'}.`;
+    } else if (tv.status && tv.status !== 'ready') {
+        msg = `Tab View: ${tv.status}… (wait, then reopen this screen).`;
+    } else if (typeof window.feedBackViz_tabview !== 'function' && typeof window.slopsmithViz_tabview !== 'function') {
+        msg = 'Tab View: loaded, but its script did not run in this window — restart FeedBack.';
+    } else {
+        msg = 'Tab View: ready — in the player pick “Tab View” under Visualization (it shows .feedpak songs, not .psarc).';
+    }
+    el.innerHTML = esc(msg) + (btn ? ' <button class="s2m-btn" type="button" id="s2m-tv-on">Turn on</button>' : '');
+    const b = $('#s2m-tv-on');
+    if (b) b.addEventListener('click', async () => {
+        try {
+            const r = await fetch('/api/plugins/tabview/enabled', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+            el.textContent = r.ok ? 'Tab View turned on — restart FeedBack to load it.' : 'Could not turn it on: use the Plugins page.';
+        } catch (e) { el.textContent = 'Could not turn it on: ' + e.message; }
+    });
+}
+
 function enter() {
     if (!bind()) return;
     active = true;
     loadStatus(false);
     loadJobs();
     loadMarks();
+    checkTabView();
 }
 function leave() {
     active = false;

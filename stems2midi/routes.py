@@ -1016,6 +1016,14 @@ def setup(app, context):
                                     for k, v in song.items() if k in ("title", "artist", "tuning", "format")}, marks)
         return {"ok": True, "count": len(data["marks"])}
 
+    @router.get("/tabview")
+    def tabview_files():
+        """FeedBack's Tab View plugin next to this one: is its folder complete?"""
+        d = PLUGIN_DIR.parent / "tabview"
+        need = ("plugin.json", "screen.js", "routes.py", "rs2gp.py")
+        return {"dir": str(d), "exists": d.is_dir(),
+                "missing": [f for f in need if not (d / f).is_file()] if d.is_dir() else list(need)}
+
     @router.get("/marks/all")
     def all_marks():
         return {"songs": _marks().all_songs()}

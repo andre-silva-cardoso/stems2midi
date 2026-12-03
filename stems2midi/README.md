@@ -1089,7 +1089,8 @@ title among the folders stems2midi has written (`folders.json`). When none
 matches, export shows the list to copy.
 
 Tab View is a separate FeedBack plugin (bundled with the desktop app; Plugins
-→ turn it on). If it's missing, `ATUALIZAR.bat -TabView` installs it from
+→ turn it on). The plugin screen says what state it is in (not installed,
+turned off — with a *Turn on* button —, failed to load and why, or ready). If it's missing, `ATUALIZAR.bat -TabView` installs it from
 github.com/mattromano/feedBack-plugin-tabview. It shows `.feedpak` songs
 only — the package stems2midi writes for every song.
 
