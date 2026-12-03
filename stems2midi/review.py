@@ -78,6 +78,8 @@ def _note_checks(an: Analysis, n: dict) -> tuple:
     f1 = max(f0 + 3, an.frame(n["t"] + min(n["d"], 0.15)))
     att = float(np.max(an.env[max(0, f0 - 2):f0 + 3])) / (an.typ + 1e-9)
     p = int(n.get("m0", n["m"])) - 21
+    while p < 0:            # a sub-bass under A0 (F0, G#0): judged on its octave above, the 2nd harmonic
+        p += 12
     D = an.cqt_db[:, f0:f1]
     if not 0 <= p < D.shape[0] or D.shape[1] == 0:
         return att, 0.0, 0, 0, 0, 0.0

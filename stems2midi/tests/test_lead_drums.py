@@ -261,3 +261,31 @@ def test_fake_start_before_an_attack_goes_real_repeats_stay():
     out, k = s2m.merge_double_attacks(ns, None, 125.0, y, sr)    # 1/16 = 120 ms
     assert k == 2 and [round(n.start, 2) for n in out] == [1.0, 2.5, 2.62, 3.4]
     assert out[-1].end == 3.9
+
+
+# ── 1.8.1: sub-bass under the tracker, Rocksmith tuning names ───────────
+
+def test_sub_bass_under_the_floor_is_found():
+    import stems2midi as s2m
+    sr = 22050
+    t = np.arange(int(2.5 * sr)) / sr
+    f0 = 21.83                                    # F0, the fundamental itself weak (an 808 / synth sub)
+    sub = 0.05 * np.sin(2 * np.pi * f0 * t) + sum(a * np.sin(2 * np.pi * f0 * k * t)
+                                                  for k, a in ((2, 0.3), (3, 0.6), (4, 0.4), (5, 0.3), (6, 0.2)))
+    y = np.concatenate([np.zeros(sr // 2), sub, np.zeros(sr // 2)]).astype(np.float32)
+    notes = s2m.transcribe_pyin(y, sr, "A#0", "G4")
+    assert notes and all(n.pitch == 17 for n in notes)            # F0 (moved up by octaves for the tab later)
+    assert sum(n.end - n.start for n in notes) > 1.8                # the 2.5 s of it, not nothing
+
+
+def test_bass_tuning_has_six_values_rocksmith_knows(tmp_path):
+    import rsexport as rx
+    beats = [0.5 + 0.5 * i for i in range(40)]
+    notes = [{"t": 2.0 + 0.5 * i, "d": 0.4, "m": 27 + (i % 5), "s": 0, "f": i % 5, "v": 90} for i in range(20)]
+    for strings, want in (([27, 32, 37, 42], "-1"), ([26, 33, 38, 43], "0")):
+        pl = {"bpm": 120, "beats": beats, "duration": 20, "notes": notes,
+              "tuning": {"strings": strings, "offsets": [a - b for a, b in zip(strings, (28, 33, 38, 43))]}}
+        (tmp_path / "bass.notes.json").write_text(json.dumps(pl))
+        out, _w = rx.write_xml(tmp_path / "bass.notes.json")
+        tun = out.read_text(encoding="utf-8").split("<tuning", 1)[1].split("/>", 1)[0]
+        assert f'string4="{want}"' in tun and f'string5="{want}"' in tun

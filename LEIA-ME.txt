@@ -405,6 +405,14 @@ PROBLEMAS
   desde a 1.7.2, quando só uma delas é um ataque no stem, fica só essa (a outra era o fim da
   nota anterior ou ruído do dedo / palheta logo antes do ataque). Repetições a sério (cada uma
   com o seu ataque) ficam.
+• Rocksmith mostra "Custom tuning" num baixo em E♭ (antes da 1.8.1): volte a correr na pasta
+  do resultado (stems2midi.bat "<música>_stems") para refazer o XML e o projeto do DLC Builder.
+• Tab View não aparece: (1) Plugins → Tab View ligado; (2) no leitor, escolha "Tab View" na
+  lista de visualizações (não muda sozinho); (3) só funciona com canções .feedpak (não .psarc);
+  (4) precisa de internet na 1.ª vez (descarrega o alphaTab).
+• Compassos vazios com o baixo a soar (synth / 808 muito grave): desde a 1.8.1 essas notas são
+  procuradas até D0 e passadas para a oitava tocável. Para refazer uma música já separada:
+  stems2midi.bat "<música>_stems" --retranscribe
 • Reinstalar do zero: INSTALAR.bat -Force
 • Desinstalar: apague esta pasta (e o atalho). A variável STEMS2MIDI_PYTHON pode ser removida em
   Definições → Sistema → Acerca de → Definições avançadas → Variáveis de ambiente.

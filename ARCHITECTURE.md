@@ -200,7 +200,7 @@ number is shown or taken: review, GP files, `--use 12-30`, marks.
 * **Without options that change notes** — rewrite the XML (new lead-in with
   `--shift` / `--align-to`, `--parts`, `--slap`), the GP files, the DLC
   Builder project and the `.feedpak`.
-* **With `--notes-from` / `--sections-from` / `--sustained` / `--bpm`** —
+* **With `--retranscribe` / `--notes-from` / `--sections-from` / `--sustained` / `--bpm`** —
   transcribe `bass.wav` again with the earlier run's beats, parts, slap
   sections and metadata (`--skip-separation` on the stem).
 * **With `--lead-notes-from` / `--lead-sections-from`** — the same for

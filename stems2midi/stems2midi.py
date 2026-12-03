@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.0"
+__version__ = "1.8.1"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -837,6 +837,7 @@ def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
     if rms.size < n:
         rms = np.pad(rms, (0, n - rms.size))
     rms_db = librosa.amplitude_to_db(rms + 1e-10, ref=np.max)
+    f0 = _fill_low(y, sr, f0, f_lo, frame, hop, rms_db)
 
     # short STFT for onsets: 16th notes at 140 BPM are only ~107 ms apart
     onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop, n_fft=ONSET_NFFT, fmax=2000)[:n]
@@ -896,6 +897,60 @@ def _lift_floor(y: np.ndarray, sr: int, f0: np.ndarray, f_lo: float, f_hi: float
                 j = i - a0
                 if j < g.size and np.isfinite(g[j]) and g[j] < f_lo * 2 ** (0.5 / 12):
                     out[i] = g[j]
+    return out
+
+
+LOW_FILL_FMIN = "D0"          # sub-bass notes under the tracker's floor (synth / 808 under a pop song)
+LOW_FILL_DB = -30.0           # … looked for only where the stem is this loud and no pitch was found
+LOW_FILL_MIN_S = 0.25
+
+
+def _fill_low(y: np.ndarray, sr: int, f0: np.ndarray, f_lo: float, frame: int, hop: int,
+              rms_db: np.ndarray) -> np.ndarray:
+    """Notes far under ``fmin`` (F0 = 22 Hz, G#0 = 26 Hz: a synth / 808 sub-bass,
+    a drop tuning) give no pitch at all — the frame is too short and the
+    fundamental is weak, the 2nd–3rd harmonics carry the sound — so the bar
+    stays empty. Where the stem is loud but no pitch was found for at least
+    0.25 s, track again down to D0 with a 4× longer frame and keep the pitches
+    found under ``fmin`` (they are moved up by octaves for the tab later).
+    Halocene "Tattoo": F0 / G#0 for 6 s at 0:55 came out as nothing."""
+    import librosa
+    n = f0.size
+    loud = (~np.isfinite(f0)) & (rms_db[:n] > LOW_FILL_DB)
+    if not loud.any():
+        return f0
+    min_len = int(LOW_FILL_MIN_S * sr / hop)
+    runs, i = [], 0
+    while i < n:
+        if loud[i]:
+            j = i
+            while j + 1 < n and loud[j + 1]:
+                j += 1
+            if j - i + 1 >= min_len:
+                runs.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    if not runs:
+        return f0
+    out = f0.copy()
+    long = frame * 4
+    pad = long // hop
+    lo = librosa.note_to_hz(LOW_FILL_FMIN)
+    for a, b in runs:
+        a0, b0 = max(0, a - pad), min(n, b + pad + 1)
+        seg = y[a0 * hop: b0 * hop]
+        if len(seg) < long:
+            continue
+        with warnings.catch_warnings(), np.errstate(invalid="ignore"):
+            warnings.filterwarnings("ignore", category=RuntimeWarning)
+            g, v, _p = librosa.pyin(seg, fmin=lo, fmax=f_lo * 2, sr=sr, frame_length=long, hop_length=hop,
+                                    fill_na=np.nan, center=True, max_transition_rate=PYIN_MAX_TRANSITION)
+        g = np.where(v, g, np.nan)
+        for k in range(a, b + 1):
+            j = k - a0
+            if j < g.size and np.isfinite(g[j]) and g[j] < f_lo:
+                out[k] = g[j]
     return out
 
 
@@ -2613,6 +2668,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--retranscribe", action="store_true",
+                   help="on a result folder: transcribe bass.wav again with this version (no new separation), "
+                        "keeping the earlier run's beats, parts and slap sections")
     p.add_argument("--no-drums-check", dest="drums_check", action="store_false",
                    help="don't compare the bass attacks with the drums stem (bass.review.txt)")
     p.add_argument("--charter", default="",
@@ -2790,7 +2848,8 @@ def main(argv: list[str] | None = None) -> int:
                                  "or Guitar Pro (.gp3/.gp4/.gp5/.gpx/.gp)")
     # a result folder + an option that changes the notes: transcribe its bass stem again
     # (no new separation), keeping what the earlier run found (beats, slap, parts…)
-    retranscribe = [o for o, v in (("--notes-from", args.notes_from), ("--sections-from", args.sections_from),
+    retranscribe = [o for o, v in (("--retranscribe", args.retranscribe),
+                                   ("--notes-from", args.notes_from), ("--sections-from", args.sections_from),
                                    ("--sustained", _truthy(args.sustained)),
                                    ("--bpm", args.bpm)) if v]
     if retranscribe and src.is_dir():

@@ -505,6 +505,12 @@ def _finish(xml_text: str, notes: list[dict], parts: list[Part], beat_map, offse
     sb = root.find("startBeat")
     if sb is not None and sb.text:
         sb.text = f"{float(sb.text):.3f}"
+    # a 4-string bass: Rocksmith matches all six tuning values against its named
+    # tunings — E♭ standard is −1 on string4/5 too; with 0 there it's "Custom"
+    tun = root.find("tuning")
+    if tun is not None and len(offsets) == 4:
+        for k in (4, 5):
+            tun.set(f"string{k}", str(int(offsets[3])))
     # slap / pop
     for el, n in zip(root.find("levels/level/notes"), notes):
         if n.get("tech") == "slap":

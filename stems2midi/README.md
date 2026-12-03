@@ -246,6 +246,23 @@ goes below D1. With a fixed tuning, a warning suggests lower strings when
 octave slips) — tracking down to B0 changed the E-standard songs' scores by
 < 0.01.
 
+**Sub-bass under the floor** (1.8.1): a synth / 808 sub-bass two octaves down
+(F0 = 22 Hz, G#0 = 26 Hz), whose sound is mostly its 2nd–3rd harmonics, gave no
+pitch at all, so whole bars stayed empty ("bass sounds where there is no
+note"). Where the stem is loud but no pitch was found for ≥ 0.25 s, it is
+tracked again down to D0 with a 4× longer frame; those notes are then moved up
+by octaves like the others. Halocene *Tattoo*: loud frames with a note 70 % →
+95 %; Lauren Babic *Easy On Me*: 56 % → 79 %; GNR, Klepht, Plutónio, Engate:
+0–3 notes more. The review judges such a note on its octave above (the
+CQT starts at A0); its mean doubt per bar went 0.81 → 0.74 and 0.83 → 0.70.
+`--retranscribe` on a result folder transcribes `bass.wav` again with the
+current version (no new separation; the earlier beats, parts and slap kept).
+
+**Rocksmith's tuning name**: Rocksmith matches all six tuning values of a bass
+arrangement against its named tunings, so the unused string4/string5 now carry
+string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
+*Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
+
 ## String & fret choice (`fretting.py`)
 
 A pitch can be played in several places (E2 = D-string 2, A-string 7, E-string
