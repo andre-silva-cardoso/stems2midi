@@ -757,3 +757,19 @@ def test_mp3_without_tags(tmp_path):
     g.write_bytes(b"RIFF")
     with s2m.mp3_without_tags(g) as plain:
         assert plain == str(g)
+
+
+def test_ffmpeg_found_next_to_the_install(tmp_path, monkeypatch):
+    import os as _os
+    import shutil as _sh
+    monkeypatch.setattr(_sh, "which", lambda name: None)
+    monkeypatch.setattr(s2m.shutil, "which", lambda name: None)
+    fake = tmp_path / "ffmpeg-7.1-essentials_build" / "bin" / ("ffmpeg.exe" if _os.name == "nt" else "ffmpeg")
+    fake.parent.mkdir(parents=True)
+    fake.write_bytes(b"")
+    monkeypatch.setenv("STEMS2MIDI_FFMPEG", str(fake.parent))
+    monkeypatch.setenv("PATH", "/nowhere")
+    assert s2m.find_ffmpeg() == str(fake)
+    assert _os.environ["PATH"].startswith(str(fake.parent))
+    monkeypatch.delenv("STEMS2MIDI_FFMPEG")
+    assert s2m.find_ffmpeg() is None or "ffmpeg" in s2m.find_ffmpeg()

@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.4"
+__version__ = "1.8.5"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -219,6 +219,30 @@ def _dist_version(dist: str):
         return None
 
 
+def find_ffmpeg() -> str | None:
+    """ffmpeg (for m4a / aac / wma …): on the PATH, else $STEMS2MIDI_FFMPEG, else
+    the one the installer put next to the venv (``INSTALAR.bat -FFmpeg`` →
+    <install>\\ffmpeg\\…\\bin). A found one is put on this process's PATH so
+    librosa / audioread and audio-separator see it too."""
+    hit = shutil.which("ffmpeg")
+    if hit:
+        return hit
+    cands = []
+    env = os.environ.get("STEMS2MIDI_FFMPEG")
+    if env:
+        cands.append(Path(env))
+    for root in (Path(sys.executable).resolve().parents[2] if len(Path(sys.executable).resolve().parents) > 2 else None,
+                 Path(__file__).resolve().parent.parent):
+        if root is not None and (root / "ffmpeg").is_dir():
+            cands += sorted((root / "ffmpeg").glob("**/bin/ffmpeg.exe")) + sorted((root / "ffmpeg").glob("**/bin/ffmpeg"))
+    for c in cands:
+        c = c / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg") if c.is_dir() else c
+        if c.is_file():
+            os.environ["PATH"] = str(c.parent) + os.pathsep + os.environ.get("PATH", "")
+            return str(c)
+    return None
+
+
 def check_environment() -> dict:
     """Report which optional dependencies are importable and which device
     Demucs would use. Never raises."""
@@ -237,7 +261,7 @@ def check_environment() -> dict:
         "pyphen": _try_version("pyphen"),
         "guitarpro": _try_version("guitarpro", "PyGuitarPro"),
         "basic_pitch": None,
-        "ffmpeg": shutil.which("ffmpeg"),
+        "ffmpeg": find_ffmpeg(),
         "cuda": False,
         "gpu": None,
         "mps": False,
@@ -378,16 +402,18 @@ def load_audio(path: str | Path, samplerate: int, channels: int = 2) -> np.ndarr
     except Exception as e:  # unsupported container (m4a, wma…)
         errors.append(f"soundfile: {e}")
     if data is None:
+        find_ffmpeg()                      # puts the installer's ffmpeg on PATH for audioread too
         try:
             import librosa
             d, sr = librosa.load(path, sr=None, mono=False)
             data = np.atleast_2d(d).astype(np.float32)
         except Exception as e:
             errors.append(f"librosa: {e}")
-    if data is None and shutil.which("ffmpeg"):
+    ff = find_ffmpeg() if data is None else None
+    if data is None and ff:
         try:
             raw = subprocess.run(
-                ["ffmpeg", "-v", "error", "-i", path, "-f", "f32le", "-ac", str(channels),
+                [ff, "-v", "error", "-i", path, "-f", "f32le", "-ac", str(channels),
                  "-ar", str(samplerate), "-"],
                 capture_output=True, check=True,
             ).stdout
@@ -396,7 +422,8 @@ def load_audio(path: str | Path, samplerate: int, channels: int = 2) -> np.ndarr
         except Exception as e:
             errors.append(f"ffmpeg: {e}")
     if data is None:
-        raise RuntimeError("Could not decode audio file. Install ffmpeg for m4a/aac/wma. " + " | ".join(errors))
+        raise RuntimeError("Could not decode audio file. Install ffmpeg for m4a/aac/wma "
+                           "(ATUALIZAR.bat -FFmpeg). " + " | ".join(errors))
 
     # channel layout
     if data.shape[0] == 1 and channels == 2:

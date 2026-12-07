@@ -399,7 +399,9 @@ MARCAR NOTAS ERRADAS A TOCAR (no FeedBack)
 PROBLEMAS
 • "GPU não está a ser usada": INSTALAR.bat -Force   (ou forçar a build: INSTALAR.bat -Force -Cuda cu126)
 • Driver antigo: atualize em https://www.nvidia.com/Download e corra INSTALAR.bat de novo.
-• Ficheiros M4A/AAC/WMA: instale o ffmpeg (winget install ffmpeg).
+• Ficheiros M4A/AAC/WMA: precisam do ffmpeg.  ATUALIZAR.bat -FFmpeg  instala-o na pasta da
+  instalação (ffmpeg\) e junta-o ao PATH do utilizador; sem administrador nem winget.
+  (Também serve: choco install ffmpeg.) Depois feche e volte a abrir o FeedBack.
 • Placa com pouca memória (≤4 GB): a ferramenta passa sozinha para CPU se faltar memória;
   ou use  --model htdemucs  (mais leve).
 • DLC Builder: "first phrase has notes" (a primeira frase tem notas): desde a 1.7.1 a frase COUNT

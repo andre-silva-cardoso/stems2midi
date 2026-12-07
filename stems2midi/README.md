@@ -57,6 +57,11 @@ CPU), installs the rest, verifies the GPU and runs a 10 s end-to-end test. It
 can also create a desktop shortcut (drop audio files on it), set
 `STEMS2MIDI_PYTHON` for the FeedBack plugin and copy the plugin into a FeedBack
 folder. Options: `-Cuda cu126`, `-Force`, `-SkipTest`, `-FeedBackDir <path>`, `-Yes`.
+`-FFmpeg` also installs ffmpeg (needed for M4A/AAC/WMA) when it isn't on the
+PATH: the gyan.dev "release essentials" build goes into `<install>\ffmpeg\`
+and its `bin` folder is added to the user PATH (no admin, no winget). The tool
+also finds that copy by itself, so it works before FeedBack is restarted.
+`ATUALIZAR.bat -FFmpeg` does the same on an existing install.
 
 **Updating:** extract the new zip anywhere and run `ATUALIZAR.bat`
 (`install.ps1 -Update`): it finds the earlier install (this folder, `install_dir`

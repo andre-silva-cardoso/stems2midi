@@ -48,6 +48,12 @@
   que o librosa em músicas rápidas). O modelo (~80 MB) é descarregado na
   primeira utilização. Funciona com -Update (ATUALIZAR.bat -BeatThis).
 
+.PARAMETER FFmpeg
+  Instala também o ffmpeg (para ler m4a / aac / wma), se ainda não estiver no
+  PATH: descarrega o "release essentials" de gyan.dev para a pasta da
+  instalação (ffmpeg\) e junta-o ao PATH do utilizador. Sem administrador e
+  sem winget. Funciona com -Update (ATUALIZAR.bat -FFmpeg).
+
 .PARAMETER TabView
   Instala também o plugin Tab View do FeedBack (tablatura, de
   github.com/mattromano/feedBack-plugin-tabview) na pasta de plugins, se lá não
@@ -74,7 +80,8 @@ param(
     [string]$InstallDir = "",
     [switch]$Roformer,
     [switch]$BeatThis,
-    [switch]$TabView
+    [switch]$TabView,
+    [switch]$FFmpeg
 )
 
 # Native tools (pip, nvidia-smi) write to stderr; with "Stop" Windows
@@ -236,6 +243,41 @@ function Install-Roformer([string]$py) {
     }
 }
 
+# ffmpeg (m4a / aac / wma): já no PATH, ou o "release essentials" na pasta da instalação
+function Install-FFmpeg([string]$dir) {
+    $have = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($have) { Ok "ffmpeg já está instalado: $($have.Source)"; return }
+    $dest = Join-Path $dir "ffmpeg"
+    $exe = Get-ChildItem -Path $dest -Recurse -Filter "ffmpeg.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $exe) {
+        $tmp = Join-Path $env:TEMP ("ffmpeg_" + [guid]::NewGuid().ToString("N"))
+        try {
+            New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+            $zip = Join-Path $tmp "ffmpeg.zip"
+            Info "A descarregar o ffmpeg (gyan.dev, ~100 MB)..."
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -UseBasicParsing -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zip -ErrorAction Stop
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force -ErrorAction Stop
+            $exe = Get-ChildItem -Path $dest -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+        } catch {
+            Warn "Não consegui instalar o ffmpeg: $_  (alternativa: choco install ffmpeg)"
+            return
+        } finally {
+            Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if (-not $exe) { Warn "ffmpeg: o .zip não tem ffmpeg.exe."; return }
+    $bin = $exe.Directory.FullName
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not (($userPath -split ";") -contains $bin)) {
+        $new = if ($userPath) { $userPath.TrimEnd(";") + ";" + $bin } else { $bin }
+        [Environment]::SetEnvironmentVariable("Path", $new, "User")
+    }
+    $env:Path = $env:Path + ";" + $bin
+    Ok "ffmpeg em $bin (PATH do utilizador). Feche e volte a abrir o FeedBack."
+}
+
 function Install-BeatThis([string]$py) {
     Info "A instalar o Beat This! (batidas)…"
     & $py -m pip install beat-this einops soxr rotary-embedding-torch --disable-pip-version-check --quiet
@@ -346,6 +388,7 @@ if ($Update -and -not $Local) {
         if ($Roformer) { $args2 += "-Roformer" }
         if ($BeatThis) { $args2 += "-BeatThis" }
         if ($TabView) { $args2 += "-TabView" }
+        if ($FFmpeg) { $args2 += "-FFmpeg" }
         try { Stop-Transcript | Out-Null } catch { }
         & powershell.exe @args2
         exit $LASTEXITCODE
@@ -414,6 +457,7 @@ if ($Update) {
     Ensure-Torchaudio $VPy
     if ($Roformer) { Install-Roformer $VPy }
     if ($BeatThis) { Install-BeatThis $VPy }
+    if ($FFmpeg) { Install-FFmpeg $Root }
 
     Step "3/4" "Verificação"
     $out = & $VPy $Core --check --json-progress 2>$null
@@ -583,6 +627,7 @@ Ok "Dependências instaladas"
 Ensure-Torchaudio $VPy
 if ($Roformer) { Install-Roformer $VPy }
 if ($BeatThis) { Install-BeatThis $VPy }
+if ($FFmpeg) { Install-FFmpeg $Root }
 
 # ── 6. Verificação + teste ─────────────────────────────────────────────────
 Step "6/7" "Verificação"
