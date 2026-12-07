@@ -773,3 +773,28 @@ def test_ffmpeg_found_next_to_the_install(tmp_path, monkeypatch):
     assert _os.environ["PATH"].startswith(str(fake.parent))
     monkeypatch.delenv("STEMS2MIDI_FFMPEG")
     assert s2m.find_ffmpeg() is None or "ffmpeg" in s2m.find_ffmpeg()
+
+
+def test_skip_done_skips_only_finished_songs(tmp_path, monkeypatch, capsys):
+    song = tmp_path / "Band - Song.mp3"
+    song.write_bytes(b"")
+    out = s2m.default_out_dir(song)
+    out.mkdir()                                    # a folder from an interrupted run: not done
+    called = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_run(*a, **k):
+        called.append(a)
+        raise Stop
+
+    monkeypatch.setattr(s2m, "run_pipeline", fake_run)
+    monkeypatch.setattr(s2m, "check_environment", lambda: {})
+    s2m.main([str(song), "--skip-done", "--no-pause"])    # the fake run stops with an error
+    assert called
+    (out / "stems2midi.json").write_text("{}", encoding="utf-8")
+    called.clear()
+    assert s2m.main([str(song), "--skip-done"]) == 0
+    assert not called
+    assert "Already done" in capsys.readouterr().out

@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.6"
+__version__ = "1.8.7"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -1999,6 +1999,12 @@ def _fetch_meta(folder: Path, input_path: Path, opts: Options, res: Result, log=
                                 f"edit the file and run on the folder with --lyrics to redo.")
 
 
+def default_out_dir(input_path: str | Path) -> Path:
+    """<song>_stems next to the audio file (the name cleaned as in the Rocksmith XML)."""
+    input_path = Path(input_path)
+    return input_path.with_name((_sibling("rsexport").clean_name(input_path.stem) or input_path.stem) + "_stems")
+
+
 def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                  opts: Options | None = None, progress: ProgressCB = None,
                  _model=None) -> Result:
@@ -2007,8 +2013,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     input_path = Path(input_path)
     if not input_path.is_file():
         raise FileNotFoundError(input_path)
-    out = Path(out_dir) if out_dir else input_path.with_name(
-        (_sibling("rsexport").clean_name(input_path.stem) or input_path.stem) + "_stems")
+    out = Path(out_dir) if out_dir else default_out_dir(input_path)
     out.mkdir(parents=True, exist_ok=True)
     res = Result(out_dir=str(out), model=None if opts.skip_separation else opts.model)
 
@@ -2695,6 +2700,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--skip-done", action="store_true",
+                   help="skip an audio file whose result folder is already complete (batch runs)")
     p.add_argument("--no-pause", action="store_true",
                    help="for stems2midi.bat: don't wait for a key at the end (batch files); ignored here")
     p.add_argument("--retranscribe", action="store_true",
@@ -2794,6 +2801,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.input:
         build_parser().error("input file is required")
+    if args.skip_done and Path(args.input).is_file() and not args.input.endswith(".json"):
+        done = Path(args.out) if args.out else default_out_dir(args.input)
+        if (done / "stems2midi.json").is_file():     # written only when a run finishes
+            print(f"Already done, skipped: {done}  (run without --skip-done to do it again)")
+            if args.json_progress:
+                emit({"event": "skipped", "out_dir": str(done)})
+            return 0
 
     meta = {"artist": args.artist, "title": args.title, "album": args.album, "year": args.year}
     lyrics_text = None

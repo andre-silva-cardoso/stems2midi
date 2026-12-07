@@ -70,8 +70,12 @@ files onto it; `--no-pause` (or `STEMS2MIDI_NOPAUSE=1`) turns that off always:
 
 ```bat
 @echo off
-for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --no-pause
+for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --skip-done --no-pause
 ```
+
+`--skip-done` skips a song whose `<song>_stems` folder already has
+`stems2midi.json` (written only when a run finishes), so an interrupted song is
+done again and the batch can be re-run after adding songs.
 
 `cmd` reads `.bat` files in the console code page (850 on Portuguese Windows),
 so folder names with accents typed into a batch file saved as UTF-8 or ANSI

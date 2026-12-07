@@ -52,7 +52,10 @@ USAR
   "call" (sem call o .bat termina na 1.ª música). Exemplo que percorre todas as subpastas,
   sem escrever os nomes (evita o problema dos acentos):
     @echo off
-    for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --no-pause
+    for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --skip-done --no-pause
+  --skip-done salta as músicas já feitas (a pasta "<música>_stems" tem o stems2midi.json, que só
+  é escrito no fim); uma música interrompida a meio volta a ser feita. Pode correr o .bat outra vez
+  depois de acrescentar músicas.
   Chamado de outro .bat ou da consola, o stems2midi.bat não fica à espera de uma tecla no fim;
   --no-pause (ou STEMS2MIDI_NOPAUSE=1) garante isso sempre.
   Acentos nos nomes escritos no .bat: grave-o em UTF-8 e ponha  chcp 65001 >nul  na 2.ª linha
