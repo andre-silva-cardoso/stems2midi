@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.5"
+__version__ = "1.8.6"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -2695,6 +2695,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--no-pause", action="store_true",
+                   help="for stems2midi.bat: don't wait for a key at the end (batch files); ignored here")
     p.add_argument("--retranscribe", action="store_true",
                    help="on a result folder: transcribe bass.wav again with this version (no new separation), "
                         "keeping the earlier run's beats, parts and slap sections")

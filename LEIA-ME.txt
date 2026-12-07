@@ -48,6 +48,15 @@ USAR
   Ajuda completa:                    stems2midi.bat --help
 • Opções por omissão para o modo "arrastar": defina a variável de ambiente
   STEMS2MIDI_ARGS, por exemplo  --stems all --quantize 16 --model htdemucs_ft
+• Várias músicas de uma vez (ex.: deixar a correr e ver ao fim do dia): num .bat seu use
+  "call" (sem call o .bat termina na 1.ª música). Exemplo que percorre todas as subpastas,
+  sem escrever os nomes (evita o problema dos acentos):
+    @echo off
+    for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --no-pause
+  Chamado de outro .bat ou da consola, o stems2midi.bat não fica à espera de uma tecla no fim;
+  --no-pause (ou STEMS2MIDI_NOPAUSE=1) garante isso sempre.
+  Acentos nos nomes escritos no .bat: grave-o em UTF-8 e ponha  chcp 65001 >nul  na 2.ª linha
+  (o cmd lê os .bat na página de códigos da consola, 850, não em UTF-8 nem ANSI).
 • Afinação do baixo para a tablatura (por omissão "auto": 4 cordas, escolhida pela nota mais
   grave tocada muitas vezes — Ré#1 → E♭ standard, Ré1 → Drop D, senão E standard; notas abaixo
   de Ré1 são tratadas como a oitava de baixo (sub-grave, 808) e sobem uma oitava):

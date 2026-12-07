@@ -63,6 +63,21 @@ and its `bin` folder is added to the user PATH (no admin, no winget). The tool
 also finds that copy by itself, so it works before FeedBack is restarted.
 `ATUALIZAR.bat -FFmpeg` does the same on an existing install.
 
+**Many songs in one go:** call the launcher from your own batch file with
+`call` (without it the batch stops after the first song). `stems2midi.bat`
+only waits for a key at the end when its own window was opened by dragging
+files onto it; `--no-pause` (or `STEMS2MIDI_NOPAUSE=1`) turns that off always:
+
+```bat
+@echo off
+for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --no-pause
+```
+
+`cmd` reads `.bat` files in the console code page (850 on Portuguese Windows),
+so folder names with accents typed into a batch file saved as UTF-8 or ANSI
+come out wrong: save it as UTF-8 and add `chcp 65001 >nul`, or loop with
+`for /r` / `for /d` so no names are typed.
+
 **Updating:** extract the new zip anywhere and run `ATUALIZAR.bat`
 (`install.ps1 -Update`): it finds the earlier install (this folder, `install_dir`
 in `stems2midi.ini`, or `STEMS2MIDI_PYTHON`), copies the new tool into it,
