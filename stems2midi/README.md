@@ -300,6 +300,14 @@ arrangement against its named tunings, so the unused string4/string5 now carry
 string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
 *Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
 
+**Empty bass stem** (1.8.10): when the chosen separator (e.g. roformer) gives a
+bass stem with (almost) nothing in it — 50 dB or more under the song's low end
+(40–250 Hz) — the song is separated again with htdemucs_6s, and that result is
+kept when it has the bass. Seen with a 22 kHz mono, ~50 kb/s MP3 (João Pedro
+Pais, *Mentira*): BS-RoFormer put the whole song in the vocals stem. A
+low-quality source (under 32 kHz, mono or under 96 kb/s) also gets a warning:
+a better copy of the song gives better stems.
+
 **Recordings off A440** (1.8.8): older records were often mastered from tape
 running a little fast or slow, so the whole song sits 20–50 cents away from
 A440 (Alcoolémia's *Não sei se mereço*: +40 cents). The notes are already read

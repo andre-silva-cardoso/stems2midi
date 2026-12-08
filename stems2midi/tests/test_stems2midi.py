@@ -805,3 +805,19 @@ def test_recheck_needs_a_result_folder(tmp_path):
     (tmp_path / "bass.notes.json").write_text(json.dumps({"stem": "bass", "notes": []}), encoding="utf-8")
     assert "nothing to review" in s2m.recheck_folder(tmp_path)[-1]
     assert s2m.build_parser().parse_args([str(tmp_path), "--recheck"]).recheck
+
+
+def test_empty_bass_stem_and_low_quality_source(tmp_path):
+    sr = 22050
+    t = np.arange(sr * 8) / sr
+    bass = np.stack([0.5 * np.sin(2 * np.pi * 55 * t)] * 2).astype(np.float32)
+    voc = np.stack([0.3 * np.sin(2 * np.pi * 440 * t)] * 2).astype(np.float32)
+    assert s2m.empty_bass_gap({"bass": bass, "vocals": voc}, sr) < 1
+    assert s2m.empty_bass_gap({"bass": bass * 0, "vocals": voc + bass}, sr) >= s2m.EMPTY_STEM_DB
+    sf = pytest.importorskip("soundfile")
+    low = tmp_path / "low.wav"
+    sf.write(str(low), voc[0], sr)
+    assert "22050 Hz, mono" in s2m.input_quality(low)
+    good = tmp_path / "good.wav"
+    sf.write(str(good), np.zeros((44100, 2), np.float32), 44100)
+    assert s2m.input_quality(good) == ""

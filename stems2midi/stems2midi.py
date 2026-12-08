@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.9"
+__version__ = "1.8.10"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -570,6 +570,51 @@ def separate_roformer(input_path: str | Path, device: str = "auto", progress: Pr
     stems = {k: np.pad(a, ((0, 0), (0, n - a.shape[1]))) for k, a in stems.items()}
     cb(1.0, "separate", "Separated.")
     return stems, 44100, dev
+
+
+EMPTY_STEM_DB = 50.0   # bass stem's low end this far under the song's: the separator gave (almost) nothing
+
+
+def empty_bass_gap(stems: dict, sr: int) -> float | None:
+    """How many dB the bass stem's low end (40-250 Hz) is under the song's
+    (the sum of the stems), over the whole song; None when there's no bass
+    stem or the song has no low end to speak of."""
+    if "bass" not in stems or len(stems) < 2:
+        return None
+    sg = _sibling("suggest")
+    mono = {k: sg._mono(v, sr) for k, v in stems.items()}
+    n = min(len(x) for x in mono.values())
+    mix = np.sum([x[:n] for x in mono.values()], axis=0)
+    em, eb = float(sg.low_end_frames(mix).mean()), float(sg.low_end_frames(mono["bass"][:n]).mean())
+    if em <= 1e-9:
+        return None
+    return float(10 * np.log10(em / max(eb, 1e-14)))
+
+
+def input_quality(path: str | Path) -> str:
+    """A warning for a low-quality source (mono, under 32 kHz or a low bit
+    rate): the separators are trained on full-band stereo music."""
+    try:
+        import soundfile as sf
+        info = sf.info(str(path))
+    except Exception:  # noqa: BLE001 — only a hint
+        return ""
+    bits = []
+    if info.samplerate and info.samplerate < 32000:
+        bits.append(f"{info.samplerate} Hz")
+    if info.channels == 1:
+        bits.append("mono")
+    try:
+        kbps = Path(path).stat().st_size * 8 / 1000 / max(1.0, float(info.duration)) * (
+            1.0 if str(info.format).upper().startswith(("MP3", "MPEG", "OGG")) else 0.0)
+    except (OSError, ValueError, TypeError):
+        kbps = 0.0
+    if 0 < kbps < 96:
+        bits.append(f"~{kbps:.0f} kb/s")
+    if not bits:
+        return ""
+    return ("The source file is low quality (" + ", ".join(bits) + "): the separation and the transcription "
+            "suffer — a better copy of the song (44.1 kHz stereo, ≥ 192 kb/s) gives better stems.")
 
 
 def separate(input_path: str | Path, model_name: str = DEFAULT_MODEL, device: str = "auto",
@@ -2189,11 +2234,34 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
         stems_audio[name] = load_audio(input_path, sr, channels=2)
         res.device = "n/a"
     else:
+        low = input_quality(input_path)
+        if low:
+            res.warnings.append(low)
         stems_audio, sr, dev = separate(
             input_path, opts.model, opts.device, opts.shifts, opts.overlap,
             progress=lambda f, s, m: report(f * sep_w, s, m), repo=opts.repo, _model=_model,
         )
         res.device = dev
+        if opts.model != DEFAULT_MODEL and _model is None and "bass" in opts.midi_stems:
+            gap = empty_bass_gap(stems_audio, sr)
+            if gap is not None and gap >= EMPTY_STEM_DB:
+                report(sep_w * 0.5, "separate", f"The {opts.model} bass stem came out empty — separating "
+                                                f"again with {DEFAULT_MODEL}…")
+                try:
+                    st2, sr2, dev2 = separate(input_path, DEFAULT_MODEL, opts.device, opts.shifts, opts.overlap,
+                                              progress=lambda f, s, m: report(sep_w * (0.5 + 0.5 * f), s, m),
+                                              repo=opts.repo)
+                    gap2 = empty_bass_gap(st2, sr2)
+                    if gap2 is not None and gap2 < gap - 20:
+                        stems_audio, sr, res.device, res.model = st2, sr2, dev2, DEFAULT_MODEL
+                        res.warnings.append(
+                            f"The {opts.model} separation left the bass stem empty ({gap:.0f} dB under the song's "
+                            f"low end) — separated again with {DEFAULT_MODEL} ({gap2:.0f} dB).")
+                    else:
+                        res.warnings.append(f"The bass stem is empty with {opts.model} and {DEFAULT_MODEL} too: "
+                                            "is there a bass in this song? (A better copy of the file may help.)")
+                except Exception as e:  # noqa: BLE001
+                    res.warnings.append(f"The {opts.model} bass stem is empty; {DEFAULT_MODEL} not tried: {e}")
 
         report(sep_w, "write", "Writing stems…")
         wanted = list(opts.stems)

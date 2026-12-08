@@ -75,6 +75,9 @@ USAR
     --tuning 4            (sempre 4 cordas E)        --tuning 5   (5 cordas B E A D G)
     --tuning drop-d
     --tuning "C#1 F#1 B1 E2"                         --tuning=-1,-1,-1,-1
+• Stem do baixo vazio (o separador escolhido, p. ex. roformer, não encontrou o baixo): a música é
+  separada outra vez com o htdemucs_6s. Ficheiros de má qualidade (22 kHz, mono, < 96 kb/s)
+  dão um aviso: uma cópia melhor da música dá stems melhores.
 • Gravações fora do Lá 440 (discos antigos, fita um pouco rápida/lenta: a música toda 20–50
   cents acima/abaixo): a ferramenta mede-o e, a partir de ±10 cents, escreve o centOffset no XML
   (DLC Builder: afinação A440 → p. ex. 451 Hz) e no feedpak; o afinador pede o baixo assim. A
