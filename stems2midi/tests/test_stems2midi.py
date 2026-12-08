@@ -798,3 +798,10 @@ def test_skip_done_skips_only_finished_songs(tmp_path, monkeypatch, capsys):
     assert s2m.main([str(song), "--skip-done"]) == 0
     assert not called
     assert "Already done" in capsys.readouterr().out
+
+
+def test_recheck_needs_a_result_folder(tmp_path):
+    assert "no bass.notes.json" in s2m.recheck_folder(tmp_path)[0]
+    (tmp_path / "bass.notes.json").write_text(json.dumps({"stem": "bass", "notes": []}), encoding="utf-8")
+    assert "nothing to review" in s2m.recheck_folder(tmp_path)[-1]
+    assert s2m.build_parser().parse_args([str(tmp_path), "--recheck"]).recheck

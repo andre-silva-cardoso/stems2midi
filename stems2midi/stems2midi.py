@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.8"
+__version__ = "1.8.9"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -719,7 +719,7 @@ def notes_cents(y: np.ndarray, sr: int, notes, max_notes: int = 80) -> int | Non
     return int(round(max(-0.5, min(0.5, c)) * 100))
 
 
-def ensure_tuning_cents(notes_json: Path) -> int | None:
+def ensure_tuning_cents(notes_json: Path, again: bool = False) -> int | None:
     """Result folders from before 1.8.8 have no ``tuning_cents``: measure it
     from the stem next to the notes (bass.wav / guitar.wav) and keep it in the
     notes file, so the XML / feedpak get the cent offset without a re-run."""
@@ -728,7 +728,7 @@ def ensure_tuning_cents(notes_json: Path) -> int | None:
         pl = json.loads(notes_json.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if "tuning_cents" in pl:
+    if "tuning_cents" in pl and not again:
         return pl["tuning_cents"]
     stem = str(pl.get("stem") or notes_json.name.split(".")[0])
     wav = next((notes_json.with_name(f"{stem}{ext}") for ext in (".wav", ".flac")
@@ -743,6 +743,80 @@ def ensure_tuning_cents(notes_json: Path) -> int | None:
     pl["tuning_cents"] = cents
     notes_json.write_text(json.dumps(pl, indent=1), encoding="utf-8")
     return cents
+
+
+def recheck_folder(folder: Path, shift: float = 0.0) -> list[str]:
+    """``--recheck``: this version's checks on a finished result folder, without
+    separating or transcribing again — the recording's distance from A440, the
+    review (bass.review.txt) and bass vs drums (when the folder kept a drums
+    stem). The notes stay as they are; the Rocksmith XML / feedpak are written
+    again afterwards as for any folder run. Returns the lines to print."""
+    folder = Path(folder)
+    nj = folder / "bass.notes.json"
+    lines: list[str] = []
+    if not nj.is_file():
+        return ["Recheck: no bass.notes.json in this folder."]
+    cents = ensure_tuning_cents(nj, again=True)
+    if cents is not None:
+        lines.append(f"Tuning: the recording is {recording_cents_text(cents)}"
+                     + (f" — centOffset {cents:+d} in the XML / feedpak." if abs(cents) >= TUNING_MIN_CENTS
+                        else " — close enough, no cent offset."))
+    pl = json.loads(nj.read_text(encoding="utf-8"))
+    if not pl.get("notes") or not pl.get("tuning"):
+        return lines + ["Recheck: no tab in bass.notes.json (nothing to review)."]
+    wav = next((folder / f"bass.{e}" for e in ("wav", "flac") if (folder / f"bass.{e}").is_file()), None)
+    if wav is None:
+        return lines + ["Recheck: no bass stem (bass.wav) in the folder — review not done."]
+    sr = 22050
+    y = load_audio(wav, sr, channels=1)[0]
+    rx, rv = _sibling("rsexport"), _sibling("review")
+    checked = rv.review(y, sr, pl["notes"], rv.bars_from_beat_map(rx.beat_map_for(pl)),
+                        cents=pl.get("tuning_cents") or 0)
+    if shift:
+        xd = [t for t, m in rx.beat_map_for(pl, shift=shift) if m > 0]
+        for b in checked:
+            b["bar"] = 1 + int(np.argmin(np.abs(np.array(xd) - (b["t"] + shift))))
+    pl["review"] = checked
+    rtext = rv.report(checked, shift)
+    try:
+        segs = pl.get("parts_auto")
+        if segs is None:
+            mix = result_audio(folder, sr)
+            if mix is not None:
+                segs = auto_parts(mix, sr, pl)
+                pl["parts_auto"] = segs
+        if segs:
+            rtext += _sibling("structure").review_text(segs, checked, shift)
+    except Exception as e:  # noqa: BLE001 — an extra
+        log.debug("song parts for the review: %s", e)
+    nb = sum(b["level"] == "bad" for b in checked)
+    nc = sum(b["level"] == "check" for b in checked)
+    lines.append(f"Review: {nb} bar(s) likely wrong, {nc} worth a check (of {len(checked)}) — bass.review.txt.")
+    dpath = next((folder / f"drums.{e}" for e in ("wav", "flac") if (folder / f"drums.{e}").is_file()), None)
+    if dpath is not None and pl.get("beats"):
+        try:
+            dc = _sibling("drumcheck")
+            kick, hits = dc.drum_onsets(load_audio(dpath, sr, channels=1)[0], sr)
+            c = dc.check([n["t"] - rx.ADVANCE_S for n in pl["notes"]], kick, hits, pl["beats"])
+            pl["drums_check"] = {k: v for k, v in c.items() if k != "away"} | {"away": len(c["away"])}
+            lines.append(dc.verdict(c)[0])
+            rtext += dc.report(c, shift)
+        except Exception as e:  # noqa: BLE001
+            lines.append(f"Bass vs drums not compared: {e}")
+    elif pl.get("drums_check"):
+        lines.append("Bass vs drums: kept from the transcription (no drums stem in the folder to check again).")
+        try:                                   # keep that block of the earlier bass.review.txt
+            prev = (folder / "bass.review.txt").read_text(encoding="utf-8")
+            i = prev.find("\nBass vs drums\n")
+            if i >= 0:
+                rtext = rtext.rstrip("\n") + "\n" + prev[i:]
+        except OSError:
+            pass
+    else:
+        lines.append("Bass vs drums: no drums stem in the folder (keep it with --stems all next time).")
+    (folder / "bass.review.txt").write_text(rtext, encoding="utf-8")
+    nj.write_text(json.dumps(pl, indent=1), encoding="utf-8")
+    return lines
 
 
 def recording_cents_text(cents: int) -> str:
@@ -2790,6 +2864,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--recheck", action="store_true",
+                   help="on a result folder: run this version's checks again (A440 offset, review, bass vs "
+                        "drums) and rewrite the XML / feedpak, keeping the notes")
     p.add_argument("--skip-done", action="store_true",
                    help="skip an audio file whose result folder is already complete (batch runs)")
     p.add_argument("--no-pause", action="store_true",
@@ -3142,6 +3219,13 @@ def main(argv: list[str] | None = None) -> int:
             pl = json.loads(nj.read_text(encoding="utf-8"))
             pl["phrase_bars"] = max(0, args.phrase_bars)
             nj.write_text(json.dumps(pl, indent=1), encoding="utf-8")
+        if args.recheck:
+            print("Checking the transcription again (no new separation / transcription)…")
+            try:
+                for line in recheck_folder(folder, shift or 0.0):
+                    print(line)
+            except Exception as e:  # noqa: BLE001
+                print(f"warning: recheck not finished: {e}")
         for nj_name in ("bass.notes.json", "guitar.notes.json"):
             if (folder / nj_name).is_file():
                 try:
@@ -3149,7 +3233,7 @@ def main(argv: list[str] | None = None) -> int:
                 except Exception as e:  # noqa: BLE001 — an extra
                     c = None
                     log.debug("tuning (cents): %s", e)
-                if c is not None and abs(c) >= TUNING_MIN_CENTS:
+                if c is not None and abs(c) >= TUNING_MIN_CENTS and not (args.recheck and nj_name.startswith("bass")):
                     print(f"{nj_name.split('.')[0].capitalize()}: the recording is {recording_cents_text(c)} — "
                           f"centOffset {c:+d} in the XML / feedpak (tuner asks for that).")
         try:

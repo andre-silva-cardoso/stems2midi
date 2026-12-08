@@ -56,6 +56,14 @@ USAR
   --skip-done salta as músicas já feitas (a pasta "<música>_stems" tem o stems2midi.json, que só
   é escrito no fim); uma música interrompida a meio volta a ser feita. Pode correr o .bat outra vez
   depois de acrescentar músicas.
+• Refazer só as verificações (sem separar nem transcrever outra vez) nas músicas já feitas:
+    stems2midi.bat "<música>_stems" --recheck
+  mede a afinação da gravação (Lá 440, centOffset), refaz a revisão (bass.review.txt) e o
+  baixo vs bateria (se a pasta tiver drums.wav), e volta a escrever o XML e o feedpak com as
+  correções desta versão; as notas ficam iguais. Todas as pastas de uma vez:
+    @echo off
+    for /d /r %%d in (*_stems) do call stems2midi.bat "%%d" --recheck --no-pause
+  Correções da própria transcrição (notas repetidas a mais, sub-grave): --retranscribe.
   Chamado de outro .bat ou da consola, o stems2midi.bat não fica à espera de uma tecla no fim;
   --no-pause (ou STEMS2MIDI_NOPAUSE=1) garante isso sempre.
   Acentos nos nomes escritos no .bat: grave-o em UTF-8 e ponha  chcp 65001 >nul  na 2.ª linha

@@ -77,6 +77,19 @@ for /r %%f in (*.mp3 *.m4a) do call stems2midi.bat "%%f" --skip-done --no-pause
 `stems2midi.json` (written only when a run finishes), so an interrupted song is
 done again and the batch can be re-run after adding songs.
 
+**Checks only, on songs already done:** `stems2midi.bat "<song>_stems" --recheck`
+runs this version's checks without separating or transcribing again — the
+recording's A440 offset (`centOffset`), the review (`bass.review.txt`), bass vs
+drums when the folder kept `drums.wav` (otherwise the earlier result is kept) —
+and writes the XML / feedpak again with this version's fixes; the notes don't
+change. Fixes to the transcription itself (extra repeated notes, sub-bass) need
+`--retranscribe`. Every result folder under the current one:
+
+```bat
+@echo off
+for /d /r %%d in (*_stems) do call stems2midi.bat "%%d" --recheck --no-pause
+```
+
 `cmd` reads `.bat` files in the console code page (850 on Portuguese Windows),
 so folder names with accents typed into a batch file saved as UTF-8 or ANSI
 come out wrong: save it as UTF-8 and add `chcp 65001 >nul`, or loop with
