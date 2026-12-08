@@ -35,7 +35,7 @@ LRC_NAME = "lyrics.lrc"
 COVER_SIZE = 1000            # iTunes artwork size asked for (px)
 MIN_SCORE = 0.75             # artist and title must both match about this well
 
-_version = "1.8.7"
+_version = "1.8.8"
 
 
 def set_version(v: str) -> None:

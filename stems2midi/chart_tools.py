@@ -590,7 +590,11 @@ def to_rhythm5(root: ET.Element) -> str:
     co = root.find("centOffset")
     if co is None:
         co = ET.SubElement(root, "centOffset")
-    co.text = "-1200"
+    try:
+        rec = int(float(co.text or 0))
+    except ValueError:
+        rec = 0
+    co.text = str(-1200 + (rec if abs(rec) <= 50 else 0))     # keep the recording's own A4
     arr = root.find("arrangement")
     if arr is not None:
         arr.text = "Rhythm"

@@ -154,3 +154,32 @@ def test_five_string_tab_back_to_five_strings(tmp_path):
     got = sorted((round(n["t"] - 2.0, 1), [23, 28, 33, 38, 43][n["s"]] + n["f"], n["s"]) for n in wire["notes"])
     assert [(t, m) for t, m, _s in got] == [(round(n["t"], 1), n["m"]) for n in notes]
     assert {s for _t, _m, s in got} == {0, 1, 4}
+
+
+def test_five_string_keeps_the_recordings_cents(tmp_path):
+    try:
+        rx.load_gp2rs()
+        fp.load_song_module()
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    sf = pytest.importorskip("soundfile")
+    tun = [23, 28, 33, 38, 43]
+    notes = []
+    for i in range(16):
+        s = [0, 4, 1, 4][i % 4]
+        f = [0, 2, 3, 5][i % 4]
+        notes.append({"t": round(1 + i * 0.5, 3), "d": 0.4, "m": tun[s] + f, "v": 100, "s": s, "f": f})
+    p = {"version": 2, "bpm": 120, "duration": 10, "beats": [1 + i * 0.5 for i in range(16)],
+         "tuning": {"strings": tun, "offsets": [0] * 5}, "notes": notes, "tuning_cents": 30}
+    (tmp_path / "bass.notes.json").write_text(json.dumps(p), encoding="utf-8")
+    rx.write_xml(tmp_path, shift=2.0, title="T", artist="A")
+    sf.write(str(tmp_path / "song_lead2s.ogg"), np.zeros(8000 * 10, np.float32), 8000, format="OGG",
+             subtype="VORBIS")
+    path, warns = fp.build(tmp_path, {}, 2.0, song_audio="song_lead2s.ogg")
+    assert any("5-string" in w for w in warns)
+    z = zipfile.ZipFile(path)
+    wire = json.loads(z.read("arrangements/bass.json"))
+    assert wire["tuning"] == [0, 0, 0, 0, 0] and wire["centOffset"] == 30
+    got = sorted((round(n["t"] - 2.0, 1), [23, 28, 33, 38, 43][n["s"]] + n["f"], n["s"]) for n in wire["notes"])
+    assert [(t, m) for t, m, _s in got] == [(round(n["t"], 1), n["m"]) for n in notes]
+    assert {s for _t, _m, s in got} == {0, 1, 4}

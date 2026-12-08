@@ -287,6 +287,18 @@ arrangement against its named tunings, so the unused string4/string5 now carry
 string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
 *Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
 
+**Recordings off A440** (1.8.8): older records were often mastered from tape
+running a little fast or slow, so the whole song sits 20–50 cents away from
+A440 (Alcoolémia's *Não sei se mereço*: +40 cents). The notes are already read
+on the recording's own grid, so the tab is right, but a bass tuned to A440
+sounds out of tune with the song. After transcribing, the tool measures the
+pitch heard during the long notes against the notes themselves
+(`tuning_cents` in `bass.notes.json`) and, from ±10 cents, writes it as the
+arrangement's `centOffset` (Rocksmith XML → DLC Builder's *A440* tuning pitch,
+and the feedpak), so the tuner asks for the bass that much higher or lower.
+The review's pitch check uses the same offset. Result folders from earlier
+versions get it when the folder is run again (no new transcription).
+
 ## String & fret choice (`fretting.py`)
 
 A pitch can be played in several places (E2 = D-string 2, A-string 7, E-string

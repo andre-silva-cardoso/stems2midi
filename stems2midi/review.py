@@ -46,7 +46,7 @@ REASONS = {
 class Analysis:
     """Stem curves computed once per song."""
 
-    def __init__(self, y: np.ndarray, sr: int):
+    def __init__(self, y: np.ndarray, sr: int, cents: float = 0.0):
         import librosa
         y = np.asarray(y, dtype=np.float32)
         if y.ndim > 1:
@@ -60,7 +60,8 @@ class Analysis:
         rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP)[0]
         self.rms_db = librosa.amplitude_to_db(rms + 1e-10, ref=np.max)
         self.song_db = float(np.median(self.rms_db[self.rms_db > -45])) if np.any(self.rms_db > -45) else -30.0
-        C = np.abs(librosa.cqt(y, sr=SR, hop_length=HOP, fmin=librosa.midi_to_hz(21), n_bins=60))
+        C = np.abs(librosa.cqt(y, sr=SR, hop_length=HOP, fmin=librosa.midi_to_hz(21 + cents / 100.0),
+                                n_bins=60))   # bins on the recording's own A4
         self.cqt_db = librosa.amplitude_to_db(C + 1e-10, ref=np.max)   # rows: MIDI 21 … 80
         n = min(len(self.env), len(self.rms_db), self.cqt_db.shape[1])
         self.env, self.rms_db, self.cqt_db = self.env[:n], self.rms_db[:n], self.cqt_db[:, :n]
@@ -173,10 +174,11 @@ def reasons(row: np.ndarray, model: dict) -> list[str]:
 
 
 def review(y: np.ndarray, sr: int, notes: list[dict], bars: list[tuple[float, float]],
-           model: dict | None = None) -> list[dict]:
-    """[{t, end, bar, p, level: ok|check|bad, why: [...]}] — one per bar."""
+           model: dict | None = None, cents: float = 0.0) -> list[dict]:
+    """[{t, end, bar, p, level: ok|check|bad, why: [...]}] — one per bar.
+    ``cents``: the recording's distance from A440 (the notes are on its own grid)."""
     model = model or load_model()
-    an = Analysis(y, sr)
+    an = Analysis(y, sr, cents)
     F = bar_features(an, notes, bars)
     P = score(F, model)
     lo, hi = model.get("check", 0.5), model.get("bad", 0.75)

@@ -93,7 +93,8 @@ def five_string(wire: dict, entry: dict, notes_json: Path, shift: float) -> bool
     """A 5-string tab written for Rocksmith's 4 strings (B E A D as E A D G +7,
     −1200 cents) back to a real 5-string bass (B E A D G) — FeedBack has one:
     the notes the XML moved off the top string go back to the G string."""
-    if list(wire.get("tuning") or []) != [7, 7, 7, 7] or float(wire.get("centOffset") or 0) != -1200.0:
+    rec = float(wire.get("centOffset") or 0) + 1200.0     # what's left: the recording's own A4
+    if list(wire.get("tuning") or []) != [7, 7, 7, 7] or abs(rec) > 50:
         return False
     try:
         pl = json.loads(Path(notes_json).read_text(encoding="utf-8"))
@@ -120,9 +121,11 @@ def five_string(wire: dict, entry: dict, notes_json: Path, shift: float) -> bool
                 break
             i += 1
     wire["tuning"] = [0, 0, 0, 0, 0]
-    wire["centOffset"] = 0.0
+    wire["centOffset"] = rec
     entry["tuning"] = [0, 0, 0, 0, 0]
     entry.pop("centOffset", None)
+    if rec:
+        entry["centOffset"] = rec
     return True
 
 

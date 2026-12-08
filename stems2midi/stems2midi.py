@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.7"
+__version__ = "1.8.8"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -674,6 +674,81 @@ def estimate_tuning(midi_f: np.ndarray, rms_db: np.ndarray, gate_db: float = -30
         return 0.0
     frac = midi_f[ok] - np.round(midi_f[ok])
     return float(np.angle(np.mean(np.exp(2j * np.pi * frac))) / (2 * np.pi))
+
+
+TUNING_MIN_CENTS = 10   # a recording this far from A440 gets a cent offset in the XML / feedpak
+
+
+def notes_cents(y: np.ndarray, sr: int, notes, max_notes: int = 80) -> int | None:
+    """How far the recording sits from A440, in cents (−50…+50), measured
+    against the transcribed notes themselves: the pitch heard during each long
+    note minus the note. Tape-speed recordings are often 20–50 cents off —
+    the tab is right, but a bass tuned to A440 sounds out of tune with the song
+    unless the tuner gets the offset (Rocksmith / FeedBack centOffset).
+    ``notes``: (start, duration, midi) tuples. None when too few notes to say."""
+    import librosa
+    y = np.asarray(y, dtype=np.float32)
+    if y.ndim > 1:
+        y = y.mean(axis=0)
+    long_ = sorted((n for n in notes if n[1] >= 0.25 and 20 <= n[2] <= 90), key=lambda n: -n[1])[: max_notes * 3]
+    if len(long_) < 8:
+        return None
+    long_ = sorted(long_, key=lambda n: n[0])[:: max(1, len(long_) // max_notes)][:max_notes]
+    tsr = 11025
+    devs = []
+    for t, d, m in long_:
+        a, b = int((t + 0.04) * sr), int((t + min(d, 0.6)) * sr)
+        seg = y[max(0, a): b]
+        if seg.size < sr * 0.18:
+            continue
+        seg = librosa.resample(seg, orig_sr=sr, target_sr=tsr) if sr != tsr else seg
+        frame = 2048 if m < 40 else 1024
+        if seg.size < frame + 256:
+            continue
+        with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
+            warnings.filterwarnings("ignore", category=RuntimeWarning)
+            f0, v, _p = librosa.pyin(seg, fmin=librosa.midi_to_hz(m - 6), fmax=librosa.midi_to_hz(m + 6),
+                                     sr=tsr, frame_length=frame, hop_length=256, center=False)
+            dv = 69 + 12 * np.log2(f0[v & np.isfinite(f0)] / 440.0) - m
+        dv = dv[np.abs(dv) < 0.9]                       # the note itself, not a neighbour
+        if dv.size >= 3:
+            devs.append(float(np.median(dv)))
+    if len(devs) < 8:
+        return None
+    c = float(np.median(devs))
+    return int(round(max(-0.5, min(0.5, c)) * 100))
+
+
+def ensure_tuning_cents(notes_json: Path) -> int | None:
+    """Result folders from before 1.8.8 have no ``tuning_cents``: measure it
+    from the stem next to the notes (bass.wav / guitar.wav) and keep it in the
+    notes file, so the XML / feedpak get the cent offset without a re-run."""
+    notes_json = Path(notes_json)
+    try:
+        pl = json.loads(notes_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if "tuning_cents" in pl:
+        return pl["tuning_cents"]
+    stem = str(pl.get("stem") or notes_json.name.split(".")[0])
+    wav = next((notes_json.with_name(f"{stem}{ext}") for ext in (".wav", ".flac")
+                if notes_json.with_name(f"{stem}{ext}").is_file()), None)
+    if wav is None or not pl.get("notes"):
+        return None
+    y = load_audio(wav, 22050, channels=1)[0]
+    cents = notes_cents(y, 22050, [(float(n["t"]), float(n.get("d", 0)), int(n.get("m0") or n["m"]))
+                                   for n in pl["notes"] if "m" in n])
+    if cents is None:
+        return None
+    pl["tuning_cents"] = cents
+    notes_json.write_text(json.dumps(pl, indent=1), encoding="utf-8")
+    return cents
+
+
+def recording_cents_text(cents: int) -> str:
+    """'+44 cents above A440 (A4 = 451.4 Hz)'."""
+    return (f"{cents:+d} cents {'above' if cents > 0 else 'below'} A440 "
+            f"(A4 = {440 * 2 ** (cents / 1200):.1f} Hz)")
 
 
 def pick_onsets(env: np.ndarray, rms_db: np.ndarray, hop_s: float, rel: float = 0.3,
@@ -2277,6 +2352,19 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             if opts.quantize:
                 notes = quantize_notes(notes, beats, bpm, opts.quantize)
 
+            rec_cents = None
+            if notes and stem in ("bass", "guitar"):
+                sub(0.96, "tab", "Measuring the recording's tuning (A440)…")
+                try:
+                    rec_cents = notes_cents(stems_audio[stem], sr, [(n.start, n.duration, n.pitch) for n in notes])
+                except Exception as e:  # noqa: BLE001 — an extra
+                    log.debug("tuning (cents): %s", e)
+                if rec_cents is not None and abs(rec_cents) >= TUNING_MIN_CENTS:
+                    res.warnings.append(
+                        ("Lead — " if lead else "") + f"The recording is {recording_cents_text(rec_cents)}: "
+                        f"centOffset {rec_cents:+d} in the Rocksmith XML and the feedpak, so the tuner asks for "
+                        f"the {'guitar' if lead else 'bass'} that much {'higher' if rec_cents > 0 else 'lower'} "
+                        "(the tab itself is right).")
             midi_path = write_midi(notes, out / f"{stem}.mid", bpm=bpm,
                                    program=GM_PROGRAMS.get(stem, 0), track_name=stem.capitalize())
             res.midi[stem] = midi_path.name
@@ -2296,6 +2384,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 **({"parts": opts.parts} if opts.parts and opts.parts.strip().lower() != "auto" else {}),
                 **{k: str(v) for k, v in (opts.meta or {}).items() if v and k in ("artist", "title", "album", "year")},
                 "duration": round(float(mix_mono.shape[-1]) / sr, 3),
+                **({"tuning_cents": rec_cents} if rec_cents is not None else {}),
                 "beats": [round(float(b), 4) for b in beats],
                 **({"downbeats": [round(float(b), 4) for b in downbeats]} if downbeats is not None
                    and len(downbeats) else {}),
@@ -2393,7 +2482,8 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 try:
                     rv = _sibling("review")
                     bars = rv.bars_from_beat_map(_sibling("rsexport").beat_map_for(payload))
-                    checked = rv.review(stems_audio[stem], sr, payload["notes"], bars)
+                    checked = rv.review(stems_audio[stem], sr, payload["notes"], bars,
+                                        cents=payload.get("tuning_cents") or 0)
                     if opts.rs_shift:   # number the bars as the XML / EOF does (lead-in adds bars)
                         xd = [t for t, m in _sibling("rsexport").beat_map_for(payload, shift=opts.rs_shift)
                               if m > 0]
@@ -3052,6 +3142,16 @@ def main(argv: list[str] | None = None) -> int:
             pl = json.loads(nj.read_text(encoding="utf-8"))
             pl["phrase_bars"] = max(0, args.phrase_bars)
             nj.write_text(json.dumps(pl, indent=1), encoding="utf-8")
+        for nj_name in ("bass.notes.json", "guitar.notes.json"):
+            if (folder / nj_name).is_file():
+                try:
+                    c = ensure_tuning_cents(folder / nj_name)
+                except Exception as e:  # noqa: BLE001 — an extra
+                    c = None
+                    log.debug("tuning (cents): %s", e)
+                if c is not None and abs(c) >= TUNING_MIN_CENTS:
+                    print(f"{nj_name.split('.')[0].capitalize()}: the recording is {recording_cents_text(c)} — "
+                          f"centOffset {c:+d} in the XML / feedpak (tuner asks for that).")
         try:
             xml_path, warns = _sibling("rsexport").write_xml(
                 src, shift=shift, parts=parts, slap_parts=",".join(slap_part_names(args.slap)),

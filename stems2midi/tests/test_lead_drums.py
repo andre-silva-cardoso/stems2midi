@@ -289,3 +289,42 @@ def test_bass_tuning_has_six_values_rocksmith_knows(tmp_path):
         out, _w = rx.write_xml(tmp_path / "bass.notes.json")
         tun = out.read_text(encoding="utf-8").split("<tuning", 1)[1].split("/>", 1)[0]
         assert f'string4="{want}"' in tun and f'string5="{want}"' in tun
+
+
+# ── recordings off A440 (tape speed) ─────────────────────────────────────────
+
+def test_notes_cents_measures_a_sharp_recording():
+    import stems2midi as s2m
+    sr, cents = 22050, 40
+    notes, parts, t = [], [], 0.0
+    for k in range(14):
+        m = [28, 33, 35, 38, 40][k % 5]
+        f = 440 * 2 ** ((m - 69 + cents / 100) / 12)
+        n = int(0.6 * sr)
+        tt = np.arange(n) / sr
+        parts.append(0.5 * np.sin(2 * np.pi * f * tt) * np.exp(-tt * 2) + 0.2 * np.sin(4 * np.pi * f * tt))
+        notes.append((t, 0.6, m))
+        t += 0.6
+    y = np.concatenate(parts).astype(np.float32)
+    assert abs(s2m.notes_cents(y, sr, notes) - cents) <= 5
+    assert s2m.notes_cents(y, sr, notes[:3]) is None          # too few notes to say
+
+
+def test_recording_cents_goes_into_the_xml():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import rsexport as rx
+    assert rx.recording_cents({"tuning_cents": 44}) == 44
+    assert rx.recording_cents({"tuning_cents": 6}) == 0        # too small to matter
+    assert rx.recording_cents({}) == 0
+    try:
+        rx.load_gp2rs()
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    import xml.etree.ElementTree as ET
+    beats = [i * 0.5 for i in range(40)]
+    p = {"bpm": 120.0, "beats": beats, "duration": 20.0, "tuning_cents": -23,
+         "tuning": {"strings": [28, 33, 38, 43], "offsets": [0, 0, 0, 0]},
+         "notes": [{"t": 2.0 + i * 0.5, "d": 0.4, "m": 33 + i % 3, "v": 90, "s": 1, "f": i % 3}
+                   for i in range(16)]}
+    root = ET.fromstring(rx.export_xml(p)[0].encode("utf-8"))
+    assert root.findtext("centOffset") == "-23"

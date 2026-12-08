@@ -380,6 +380,19 @@ def four_string_for_rocksmith(payload: dict) -> tuple[dict, str]:
     return out, msg
 
 
+TUNING_MIN_CENTS = 10    # as stems2midi.TUNING_MIN_CENTS
+
+
+def recording_cents(payload: dict) -> int:
+    """The recording's distance from A440 measured by the transcription
+    (``tuning_cents``), when big enough to matter; else 0."""
+    try:
+        c = int(round(float(payload.get("tuning_cents") or 0)))
+    except (TypeError, ValueError):
+        return 0
+    return c if TUNING_MIN_CENTS <= abs(c) <= 50 else 0
+
+
 def rs_tuning(strings4: list[int]) -> tuple[list[int], int]:
     """Rocksmith offsets (vs E A D G) + cent offset for 4 open strings. Very low
     tunings are written an octave up with −1200 cents — B standard = +7 +7 +7
@@ -489,7 +502,7 @@ def export_xml(payload: dict, *, title: str = "", artist: str = "", album: str =
         round(song_len, 3), -beat_map[0][0], beats, sections, rs_notes, [], [], anchors,
         round(bpm, 3))
     return _finish(xml_text, notes, parts, beat_map, offsets,
-                   int(payload.get("cent_offset") or 0), arrangement), warnings
+                   int(payload.get("cent_offset") or 0) + recording_cents(payload), arrangement), warnings
 
 
 def _finish(xml_text: str, notes: list[dict], parts: list[Part], beat_map, offsets,
