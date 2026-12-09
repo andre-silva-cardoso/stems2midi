@@ -428,7 +428,10 @@ function jobHtml(j) {
         });
         html += '</div>';
     }
-    (r.warnings || []).forEach((w) => { html += `<div class="s2m-warn">⚠ ${esc(w)}</div>`; });
+    (r.warnings || []).forEach((w) => {
+        const bad = /^PROBLEM:/.test(w);
+        html += `<div class="s2m-warn${bad ? ' s2m-problem' : ''}">${bad ? '⛔' : '⚠'} ${esc(w)}</div>`;
+    });
     return html;
 }
 

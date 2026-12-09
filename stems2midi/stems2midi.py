@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.10"
+__version__ = "1.8.11"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -167,6 +167,7 @@ class Options:
     lead_sections_from: str | None = None   # Guitar Pro with one example of each part of the lead guitar
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
+    auto_sustained: bool = True             # most notes = held notes cut in pieces → transcribe as --sustained
     feedpak: bool = True                    # Artist - Title.feedpak (FeedBack's own song package, stems)
     feedpak_dir: str = ""                   # also copy the .feedpak there (e.g. FeedBack's songs folder)
 
@@ -193,6 +194,7 @@ class Result:
     feedpak: str = ""                                 # FeedBack package (.feedpak)
     gp: dict = field(default_factory=dict)            # "song" / "examples" → Guitar Pro 5 files
     fetched: dict = field(default_factory=dict)       # cover / lyrics files looked up on the web
+    problems: list = field(default_factory=list)      # the worst signs: the result likely needs work
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -591,6 +593,49 @@ def empty_bass_gap(stems: dict, sr: int) -> float | None:
     return float(10 * np.log10(em / max(eb, 1e-14)))
 
 
+PROBLEMS_FILE = "_PROBLEMS.txt"   # in a result folder with problems: easy to find in a batch
+PROBLEM_EMPTY_DB = 30.0           # bass stem's low end this far under the song's
+PROBLEM_BAD_SHARE = 0.25          # review: this share of the bars "likely wrong"
+PROBLEM_HIGH_SHARE = 0.30         # bass notes above the 12th fret (the stem holds guitar / voice)
+
+
+def find_problems(*, quality: str = "", bass_gap: float | None = None, review: list | None = None,
+                  tab_stats: dict | None = None, notes: int | None = None) -> list[str]:
+    """The signs that a result likely needs a lot of work (or a better source)."""
+    out = []
+    if quality:
+        out.append(quality)
+    if bass_gap is not None and bass_gap >= PROBLEM_EMPTY_DB:
+        out.append(f"The bass stem is nearly empty ({bass_gap:.0f} dB under the song's low end): the notes "
+                   "are probably other instruments. A better copy of the song, another separator "
+                   "(--skip-separation with its bass stem) or a tab (--notes-from) is needed.")
+    if review:
+        bad = sum(b.get("level") == "bad" for b in review)
+        rel = any(b.get("relative") for b in review)
+        if rel or bad >= PROBLEM_BAD_SHARE * len(review):
+            out.append(f"Review: {bad} of {len(review)} bars likely wrong"
+                       + (" and the stem is hard to read (most bars look doubtful)" if rel else "")
+                       + " — check the whole song, not only the listed bars.")
+    if tab_stats and notes:
+        hi = int(tab_stats.get("above_12") or 0)
+        if hi >= PROBLEM_HIGH_SHARE * notes:
+            out.append(f"{hi} of {notes} bass notes above the 12th fret: the stem probably holds guitar, "
+                       "piano or voice rather than bass.")
+    return out
+
+
+def write_problems(folder: Path, problems: list[str], song: str = "") -> None:
+    """_PROBLEMS.txt in the result folder (removed when a later run finds none)."""
+    f = Path(folder) / PROBLEMS_FILE
+    if problems:
+        f.write_text((f"{song}\n" if song else "") + "".join(f"- {x}\n" for x in problems), encoding="utf-8")
+    elif f.is_file():
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
 def input_quality(path: str | Path) -> str:
     """A warning for a low-quality source (mono, under 32 kHz or a low bit
     rate): the separators are trained on full-band stereo music."""
@@ -721,6 +766,7 @@ def estimate_tuning(midi_f: np.ndarray, rms_db: np.ndarray, gate_db: float = -30
     return float(np.angle(np.mean(np.exp(2j * np.pi * frac))) / (2 * np.pi))
 
 
+AUTO_SUSTAINED_SHARE = 0.5   # this share of the notes = one held note cut in pieces → --sustained by itself
 TUNING_MIN_CENTS = 10   # a recording this far from A440 gets a cent offset in the XML / feedpak
 
 
@@ -861,6 +907,30 @@ def recheck_folder(folder: Path, shift: float = 0.0) -> list[str]:
         lines.append("Bass vs drums: no drums stem in the folder (keep it with --stems all next time).")
     (folder / "bass.review.txt").write_text(rtext, encoding="utf-8")
     nj.write_text(json.dumps(pl, indent=1), encoding="utf-8")
+    gap, quality = None, ""
+    try:
+        back = next((p for p in sorted(folder.glob("backing_no_*")) if p.suffix.lower() in (".wav", ".flac")), None)
+        if back is not None:
+            gap = empty_bass_gap({"bass": y[None, :], "backing": load_audio(back, sr, channels=1)}, sr)
+        src = folder.parent / str(pl.get("source") or "")
+        if pl.get("source") and src.is_file():
+            quality = input_quality(src)
+    except Exception as e:  # noqa: BLE001 — a check
+        log.debug("recheck problems: %s", e)
+    problems = find_problems(quality=quality, bass_gap=gap, review=checked, tab_stats=pl.get("tab_stats"),
+                             notes=len(pl["notes"]))
+    write_problems(folder, problems, str(pl.get("source") or folder.name))
+    try:
+        sj = folder / "stems2midi.json"
+        if sj.is_file():
+            info = json.loads(sj.read_text(encoding="utf-8"))
+            info["problems"] = problems
+            sj.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+    lines += [f"PROBLEM: {x}" for x in problems]
+    if problems:
+        lines.append(f"!!! {len(problems)} PROBLEM(S) — listed in {folder.name}{os.sep}{PROBLEMS_FILE}")
     return lines
 
 
@@ -2228,6 +2298,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     stems_audio: dict[str, np.ndarray] = {}
     sr = 44100
     weak_hint = None
+    low, bass_gap = "", None             # source quality / empty bass stem (problems at the end)
     if opts.skip_separation:
         report(0.01, "decode", "Decoding audio…")
         name = (opts.midi_stems or ("bass",))[0]
@@ -2235,15 +2306,17 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
         res.device = "n/a"
     else:
         low = input_quality(input_path)
-        if low:
-            res.warnings.append(low)
         stems_audio, sr, dev = separate(
             input_path, opts.model, opts.device, opts.shifts, opts.overlap,
             progress=lambda f, s, m: report(f * sep_w, s, m), repo=opts.repo, _model=_model,
         )
         res.device = dev
+        try:
+            bass_gap = empty_bass_gap(stems_audio, sr)
+        except Exception:  # noqa: BLE001 — a check
+            bass_gap = None
         if opts.model != DEFAULT_MODEL and _model is None and "bass" in opts.midi_stems:
-            gap = empty_bass_gap(stems_audio, sr)
+            gap = bass_gap
             if gap is not None and gap >= EMPTY_STEM_DB:
                 report(sep_w * 0.5, "separate", f"The {opts.model} bass stem came out empty — separating "
                                                 f"again with {DEFAULT_MODEL}…")
@@ -2254,6 +2327,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     gap2 = empty_bass_gap(st2, sr2)
                     if gap2 is not None and gap2 < gap - 20:
                         stems_audio, sr, res.device, res.model = st2, sr2, dev2, DEFAULT_MODEL
+                        bass_gap = gap2
                         res.warnings.append(
                             f"The {opts.model} separation left the bass stem empty ({gap:.0f} dB under the song's "
                             f"low end) — separated again with {DEFAULT_MODEL} ({gap2:.0f} dB).")
@@ -2336,6 +2410,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             tab_tuning = None
             gp_strings = None          # tuning of a Guitar Pro file whose strings are kept
             sections_info = None       # --sections-from: where each example was placed
+            auto_sus = False           # switched to --sustained by itself (most notes cut in pieces)
             auto_tuning = stem == "bass" and str(opts.tuning or "").strip().lower() in _fretting().AUTO_TUNINGS
             auto_five = auto_tuning and str(opts.tuning).strip().lower() == "auto5"
             if lead:
@@ -2468,6 +2543,24 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             elif engine == "pyin":
                 notes = no_doubles(transcribe_pyin(stems_audio[stem].mean(axis=0), sr, lo, hi,
                                                    opts.min_note_ms, progress=sub, sustained=opts.sustained))
+                if not opts.sustained and opts.auto_sustained and stem == "bass" and len(notes) >= 20:
+                    try:
+                        sg = _sibling("suggest")
+                        flat, pairs = sg.chopped_notes(sg._mono(stems_audio[stem], sr),
+                                                       [{"t": n.start, "d": n.duration, "m": n.pitch} for n in notes])
+                    except Exception as e:  # noqa: BLE001
+                        flat = pairs = 0
+                        log.debug("chopped notes: %s", e)
+                    if flat >= AUTO_SUSTAINED_SHARE * len(notes) and flat >= 0.5 * max(1, pairs):
+                        sub(0.95, "transcribe", "Long held notes cut in pieces — transcribing again as --sustained…")
+                        before = len(notes)
+                        notes = no_doubles(transcribe_pyin(stems_audio[stem].mean(axis=0), sr, lo, hi,
+                                                           opts.min_note_ms, sustained=True))
+                        auto_sus = True
+                        res.warnings.append(
+                            f"{flat} of {before} notes started with no new attack right after a note of the same "
+                            f"pitch (long held notes cut in pieces): transcribed again as --sustained → "
+                            f"{len(notes)} notes. Run with --no-auto-sustained to keep the pieces.")
             else:
                 src = out / res.stems[stem] if stem in res.stems else None
                 tmp = None
@@ -2517,7 +2610,8 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 "phrase_bars": opts.phrase_bars,
                 **({"keep_accents": True} if opts.keep_accents else {}),
                 **({"only": opts.only} if opts.only else {}),
-                **({"sustained": True} if opts.sustained else {}),
+                **({"sustained": True} if opts.sustained or auto_sus else {}),
+                **({"sustained_auto": True} if auto_sus and not opts.sustained else {}),
                 **({"bpm_set": True} if opts.bpm else {}),
                 **({"notes_from": Path(nf_file).name} if nf_file and not sec_file else {}),
                 **({"sections_from": sections_info} if sections_info else {}),
@@ -2683,7 +2777,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     sg = _sibling("suggest")
                     hints = ([weak_hint] if weak_hint else []) + sg.suggest(
                         stems_audio[stem], sr, pre_only or payload["notes"], bpm, payload.get("review"),
-                        used={"sustained": opts.sustained, "only": opts.only,
+                        used={"sustained": opts.sustained or auto_sus, "only": opts.only,
                               "bpm": opts.bpm, "notes_from": opts.notes_from or opts.sections_from,
                               "model": None if opts.skip_separation else opts.model})
                     weak_hint = None
@@ -2778,6 +2872,17 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
         except Exception as e:  # noqa: BLE001
             res.warnings.append(f"FeedBack package not written: {e}")
 
+    try:                                    # the worst signs, first in the list and in _PROBLEMS.txt
+        bpl = {}
+        if (out / "bass.notes.json").is_file() and "bass" in opts.midi_stems:
+            bpl = json.loads((out / "bass.notes.json").read_text(encoding="utf-8"))
+        res.problems = find_problems(quality=low, bass_gap=bass_gap if "bass" in opts.midi_stems else None,
+                                     review=bpl.get("review"), tab_stats=bpl.get("tab_stats"),
+                                     notes=len(bpl.get("notes") or []))
+        res.warnings = [f"PROBLEM: {x}" for x in res.problems] + res.warnings
+        write_problems(out, res.problems, input_path.name)
+    except Exception as e:  # noqa: BLE001 — a check
+        log.debug("problems: %s", e)
     res.elapsed = round(time.monotonic() - t0, 2)
     (out / "stems2midi.json").write_text(json.dumps(asdict(res), indent=2), encoding="utf-8")
     report(1.0, "done", "Done")
@@ -2932,6 +3037,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--no-auto-sustained", dest="auto_sustained", action="store_false",
+                   help="don't switch to --sustained by itself when most notes are one held note cut in pieces")
     p.add_argument("--recheck", action="store_true",
                    help="on a result folder: run this version's checks again (A440 offset, review, bass vs "
                         "drums) and rewrite the XML / feedpak, keeping the notes")
@@ -3152,7 +3259,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.only and old.get("only"):
             args.only = str(old["only"])
             print(f"Bass only in (from the earlier result): {args.only}")
-        if not _truthy(args.sustained) and old.get("sustained"):
+        if not _truthy(args.sustained) and old.get("sustained") and not old.get("sustained_auto"):
             args.sustained = True
             print("Long held notes (--sustained) as in the earlier result")
         if not args.bpm and old.get("bpm_set") and old.get("bpm"):
@@ -3394,7 +3501,7 @@ def main(argv: list[str] | None = None) -> int:
         tone=str(args.tone or "").strip(),
         fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
-        lead_track=args.lead_track, drums_check=args.drums_check,
+        lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
     )
 
     last = {"pct": -1}
@@ -3471,8 +3578,12 @@ def main(argv: list[str] | None = None) -> int:
         if res.bpm:
             print(f"  tempo {res.bpm} BPM")
         for w in res.warnings:
-            print(f"  warning: {w}")
+            print(f"  {'' if w.startswith('PROBLEM:') else 'warning: '}{w}")
         print(f"  ({res.elapsed:.1f}s on {res.device})")
+        if res.problems:
+            print()
+            print(f"  !!! {len(res.problems)} PROBLEM(S) — this result likely needs a lot of work; "
+                  f"listed in {Path(res.out_dir).name}{os.sep}{PROBLEMS_FILE}")
     return 0
 
 

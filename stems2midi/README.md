@@ -300,6 +300,20 @@ arrangement against its named tunings, so the unused string4/string5 now carry
 string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
 *Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
 
+**Problems** (1.8.11): the worst signs are listed first as `PROBLEM: …` (red on
+the plugin screen, `!!!` at the end of the command line) and written to
+`_PROBLEMS.txt` in the result folder — the run still finishes. They are: a
+low-quality source (under 32 kHz, mono, under 96 kb/s), a nearly empty bass
+stem (30 dB or more under the song's low end), a review with a quarter of the
+bars likely wrong or a stem that is hard to read, and a third of the bass notes
+above the 12th fret (the stem holds guitar, piano or voice). `--recheck` lists
+them too. To find every such song after a batch: `dir /s /b _PROBLEMS.txt`.
+
+**Held notes cut in pieces** (1.8.11): when half the notes or more start with
+no new attack right after a note of the same pitch (a long synth / pad note,
+Dulce Pontes' *Canção do Mar*: 483 pieces → 91 notes), the bass is transcribed
+again as `--sustained` by itself; `--no-auto-sustained` keeps the pieces.
+
 **Empty bass stem** (1.8.10): when the chosen separator (e.g. roformer) gives a
 bass stem with (almost) nothing in it — 50 dB or more under the song's low end
 (40–250 Hz) — the song is separated again with htdemucs_6s, and that result is

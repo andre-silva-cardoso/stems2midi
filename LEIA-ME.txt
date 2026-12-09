@@ -75,6 +75,14 @@ USAR
     --tuning 4            (sempre 4 cordas E)        --tuning 5   (5 cordas B E A D G)
     --tuning drop-d
     --tuning "C#1 F#1 B1 E2"                         --tuning=-1,-1,-1,-1
+• Casos problemáticos: os piores sinais aparecem primeiro como "PROBLEM: …" (a vermelho no
+  FeedBack, "!!!" no fim da linha de comandos) e ficam em _PROBLEMS.txt na pasta do resultado;
+  o resultado é feito na mesma. São: ficheiro de má qualidade, stem do baixo quase vazio,
+  revisão com 1/4 dos compassos provavelmente errados (ou stem difícil de ler) e 1/3 das notas
+  acima da casa 12. Para os encontrar depois de um lote:  dir /s /b _PROBLEMS.txt
+• Notas longas cortadas aos bocados (sintetizador / pad: metade das notas sem ataque novo logo a
+  seguir à mesma nota): o baixo é transcrito outra vez como --sustained sozinho;
+  --no-auto-sustained mantém os bocados.
 • Stem do baixo vazio (o separador escolhido, p. ex. roformer, não encontrou o baixo): a música é
   separada outra vez com o htdemucs_6s. Ficheiros de má qualidade (22 kHz, mono, < 96 kb/s)
   dão um aviso: uma cópia melhor da música dá stems melhores.

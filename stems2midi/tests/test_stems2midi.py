@@ -821,3 +821,17 @@ def test_empty_bass_stem_and_low_quality_source(tmp_path):
     good = tmp_path / "good.wav"
     sf.write(str(good), np.zeros((44100, 2), np.float32), 44100)
     assert s2m.input_quality(good) == ""
+
+
+def test_problems_listed_and_written(tmp_path):
+    rv = [{"level": "bad"}] * 30 + [{"level": "ok"}] * 70
+    got = s2m.find_problems(quality="The source file is low quality (22050 Hz, mono)", bass_gap=91.0,
+                            review=rv, tab_stats={"above_12": 147}, notes=332)
+    assert len(got) == 4 and "nearly empty" in got[1] and "30 of 100" in got[2] and "147 of 332" in got[3]
+    assert s2m.find_problems(bass_gap=3.0, review=[{"level": "ok"}] * 10, tab_stats={"above_12": 0},
+                             notes=100) == []
+    s2m.write_problems(tmp_path, got, "song.mp3")
+    f = tmp_path / s2m.PROBLEMS_FILE
+    assert f.read_text(encoding="utf-8").startswith("song.mp3\n- The source")
+    s2m.write_problems(tmp_path, [], "song.mp3")
+    assert not f.exists()

@@ -132,6 +132,7 @@
 .s2m-roll { display: block; width: 100%; height: 150px; border-radius: 6px; background: #070d1a; cursor: pointer; }
 .s2m-midi-bar { margin-bottom: 8px; }
 .s2m-warn { color: var(--s2m-mid); font-size: 12.5px; margin-top: 8px; }
+.s2m-warn.s2m-problem { color: #e5484d; font-weight: 600; }
 @media (max-width: 560px) {
   .s2m-root { padding: 16px 12px 48px; }
   .s2m-stems { grid-template-columns: 1fr; }
