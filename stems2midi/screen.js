@@ -1459,6 +1459,40 @@ function toggleView(id, label) {
 }
 function toggleTabView() { toggleView('tabview', 'Tab View'); }
 
+// Fret numbers on the 2D highway: FeedBack paints them white, hard to read on
+// the yellow / red gems. A dark outline under the white number (on by default;
+// O turns it off and on). Only white 1–2 digit text on the #highway canvas.
+const OUTLINE_KEY = 'stems2midi.fretOutline';
+let outlineOn = true;
+try { outlineOn = localStorage.getItem(OUTLINE_KEY) !== '0'; } catch (e) { /* private mode */ }
+(function patchFillText() {
+    const proto = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+    if (!proto || proto.__s2mOutline) return;
+    const orig = proto.fillText;
+    proto.fillText = function (text, x, y, maxWidth) {
+        try {
+            if (outlineOn && this.canvas && this.canvas.id === 'highway' && /^\d{1,2}$/.test(String(text))
+                    && /^#fff(fff)?$/i.test(String(this.fillStyle))) {
+                const px = parseFloat(String(this.font).match(/(\d+(?:\.\d+)?)px/)?.[1] || '14');
+                this.save();
+                this.lineJoin = 'round';
+                this.lineWidth = Math.max(2, px * 0.22);
+                this.strokeStyle = 'rgba(0,0,0,0.85)';
+                if (maxWidth === undefined) this.strokeText(text, x, y);
+                else this.strokeText(text, x, y, maxWidth);
+                this.restore();
+            }
+        } catch (e) { /* never break the highway */ }
+        return maxWidth === undefined ? orig.call(this, text, x, y) : orig.call(this, text, x, y, maxWidth);
+    };
+    proto.__s2mOutline = true;
+})();
+function toggleOutline() {
+    outlineOn = !outlineOn;
+    try { localStorage.setItem(OUTLINE_KEY, outlineOn ? '1' : '0'); } catch (e) { /* private mode */ }
+    toast(`Fret numbers on the 2D highway: ${outlineOn ? 'dark outline' : 'plain white'}`);
+}
+
 const KEYS = [
     ['x', 'stems2midi: mark the note just played as wrong', () => add('wrong')],
     ['n', 'stems2midi: mark a missing note here', () => add('missing')],
@@ -1466,11 +1500,12 @@ const KEYS = [
     ['l', 'stems2midi: list of marked notes', () => togglePanel()],
     ['t', 'stems2midi: switch to Tab View and back', () => toggleTabView()],
     ['d', 'stems2midi: switch to the 2D highway and back', () => toggleView('default', '2D highway')],
+    ['o', 'stems2midi: dark outline on the 2D highway fret numbers on / off', () => toggleOutline()],
 ];
 if (typeof window.registerShortcut === 'function') {
     for (const [key, description, handler] of KEYS) {
         window.registerShortcut({ key, description, scope: 'player', handler,
-                                  condition: () => !!song && (enabled() || 'ltd'.includes(key)) });
+                                  condition: () => !!song && (enabled() || 'ltdo'.includes(key)) });
     }
 } else {
     document.addEventListener('keydown', (e) => {
@@ -1480,7 +1515,7 @@ if (typeof window.registerShortcut === 'function') {
         const p = document.getElementById('player');
         if (!p || p.offsetParent === null) return;
         const hit = KEYS.find(([k]) => k === e.key);
-        if (hit && (enabled() || 'ltd'.includes(hit[0]))) { e.preventDefault(); hit[2](); }
+        if (hit && (enabled() || 'ltdo'.includes(hit[0]))) { e.preventDefault(); hit[2](); }
     });
 }
 if (bus.currentSong) onLoaded();

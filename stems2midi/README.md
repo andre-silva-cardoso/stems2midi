@@ -1158,6 +1158,7 @@ key press. While any song plays in FeedBack — 2D highway, 3D highway or
 | **L** | the list: loop a bar (▶), set a mark as fine (✓), delete it, add a note; *Export* |
 | **T** | switch to Tab View and back (the desktop build hides Tab View from the Visualization list) |
 | **D** | switch to the 2D highway and back (hidden from that list too) |
+| **O** | dark outline under the 2D highway's white fret numbers on / off (on by default: white on the yellow / red gems is hard to read) |
 
 **Starting over**: *Clear all* in the list (click twice) or *Clear* on the
 plugin screen empties a song's marks; the old list is kept in

@@ -424,6 +424,8 @@ MARCAR NOTAS ERRADAS A TOCAR (no FeedBack)
                                                         apagar, escrever uma nota, Exportar)
     T  muda para o Tab View e volta (esta versão do FeedBack esconde-o da lista Visualization)
     D  muda para a estrada 2D e volta (também escondida dessa lista)
+    O  contorno escuro nos números brancos dos trastos na estrada 2D (ligado por omissão:
+       branco sobre amarelo / vermelho lê-se mal); O outra vez desliga
   Recomeçar: "Clear all" na lista L (dois cliques) ou "Clear" no ecrã "Stems → MIDI"; a lista
   antiga fica guardada em %APPDATA%\stems2midi\marks\archive. Se tocar uma versão nova do
   .feedpak / psarc, aparece um aviso de que o chart mudou desde as marcas.
