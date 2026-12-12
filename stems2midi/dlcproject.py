@@ -331,8 +331,19 @@ def xml_digests(folder: Path, proj: dict) -> dict:
 
 
 def next_version(v) -> str:
-    """0.1 → 0.2, 0.9 → 0.10, 1 → 2 (the last number + 1)."""
-    v = str(v or PROJECT_VERSION)
+    """The last number + 1, rolling over after 9 like a counter: 0.1 → 0.2,
+    0.9 → 1.0 (also 0.10 → 1.0 for projects from before), 1.2.9 → 1.3.0,
+    1 → 2. Other text: the last number + 1, or ".1" added."""
+    v = str(v or PROJECT_VERSION).strip()
+    parts = v.split(".")
+    if len(parts) > 1 and all(p.isdigit() for p in parts):
+        nums = [int(p) for p in parts]
+        nums[-1] += 1
+        for i in range(len(nums) - 1, 0, -1):      # the first number may grow past 9
+            if nums[i] > 9:
+                nums[i] = 0
+                nums[i - 1] += 1
+        return ".".join(str(n) for n in nums)
     m = re.match(r"^(.*?)(\d+)$", v)
     return f"{m.group(1)}{int(m.group(2)) + 1}" if m else v + ".1"
 

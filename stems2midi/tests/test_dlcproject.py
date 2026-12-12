@@ -214,8 +214,11 @@ def test_version_goes_up_when_the_xml_changes(tmp_path):
     p.write_text(json.dumps(proj), encoding="utf-8")
     (d / "vocals_RS2.xml").write_text("<vocals count='0' />", encoding="utf-8")
     dp.write(d, charter="ALSRC")
-    assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "0.10"
+    assert json.loads(p.read_text(encoding="utf-8"))["Version"] == "1.0"                     # 0.9 rolls over
     assert dp.next_version("1") == "2" and dp.next_version("1.0") == "1.1"
+    assert dp.next_version("0.9") == "1.0" and dp.next_version("0.10") == "1.0"
+    assert dp.next_version("1.9") == "2.0" and dp.next_version("1.2.9") == "1.3.0"
+    assert dp.next_version("0.9.9") == "1.0.0" and dp.next_version("9.9") == "10.0"
 
 
 def test_lead_arrangement_in_the_project(tmp_path):
