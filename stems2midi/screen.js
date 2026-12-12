@@ -198,6 +198,7 @@ function saveForm() {
         language: $('#s2m-language').value,
         engine: $('#s2m-engine').value, format: $('#s2m-format').value,
         backing: $('#s2m-backing').checked, stems: chipValues('#s2m-stems'), midi: chipValues('#s2m-midi'),
+        stemsV2: true,
     };
     store('form', JSON.stringify(v));
 }
@@ -208,6 +209,9 @@ function restoreForm() {
     ['model', 'device', 'quantize', 'engine', 'format', 'tuning', 'language'].forEach((k) => { if (v[k]) $('#s2m-' + k).value = v[k]; });
     if (v.tuningCustom) $('#s2m-tuning-custom').value = v.tuningCustom;
     $('#s2m-backing').checked = v.backing !== false;
+    // the old default (bass + guitar, saved before 1.9.2) becomes the new one: + drums, vocals, piano
+    if (Array.isArray(v.stems) && v.stems.length === 2 && v.stems.includes('bass') && v.stems.includes('guitar')
+            && !v.stemsV2) v.stems = ['bass', 'guitar', 'drums', 'vocals', 'piano'];
     if (Array.isArray(v.stems)) root.querySelectorAll('#s2m-stems input').forEach((i) => { i.checked = v.stems.includes(i.value); });
     if (Array.isArray(v.midi)) root.querySelectorAll('#s2m-midi input').forEach((i) => { i.checked = v.midi.includes(i.value); });
 }

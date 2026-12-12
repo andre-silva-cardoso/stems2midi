@@ -126,7 +126,7 @@ Main options (`--help` lists all):
 | `-o DIR` | `<song>_stems/` | output folder |
 | `--model` | `htdemucs_6s` | `htdemucs_6s` (6 stems incl. guitar/piano), `htdemucs` (4 stems, fastest), `htdemucs_ft` (4 stems, cleanest bass, ~4× slower) |
 | `--device` | `auto` | `cpu`, `cuda`, `mps` |
-| `--stems` | `bass,guitar` | stems to save, or `all` |
+| `--stems` | `bass,guitar,drums,vocals,piano` | stems to save, or `all` (models without a stem skip it) |
 | `--midi` | `bass` | stems to transcribe (`none` to skip) |
 | `--engine` | `auto` | `pyin` (monophonic, default for bass) or `basic-pitch` (polyphonic, optional) |
 | `--quantize` | `0` | snap to 1/8, 1/16 or 1/32 notes on the detected beat grid |
@@ -1016,8 +1016,10 @@ included):
   the notes moved off the top string back on the G string;
 * `stems/` — `full` (the song as recorded, off by default) and the separated
   stems that add up to it without overlapping: the full set (drums, bass, other,
-  vocals[, guitar, piano]) when the run kept them all (`--stems all`), else bass +
-  backing. **The bass is off by default**, the rest on;
+  vocals[, guitar, piano]) when the run kept them all (`--stems all`); else bass,
+  the stems kept (the default since 1.9.2: guitar, drums, vocals, piano) and
+  *Other* = the backing minus them; with the bass alone, bass + backing.
+  **The bass is off by default**, the rest on;
 * `song_timeline.json` (beats, sections, tempo per bar), `lyrics.json` (from
   `vocals_RS2.xml`), `cover.jpg`, the charter as author, the separation model.
 

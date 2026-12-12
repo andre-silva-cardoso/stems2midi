@@ -11,8 +11,10 @@ EOF lead-in included):
   the XML;
 * ``stems/`` — ``full`` (the song as recorded, ``song_lead5s.ogg``), and the
   separated stems that add up to it without overlapping: the full set
-  (drums, bass, other, vocals[, guitar, piano]) when the run kept them all,
-  else bass + backing (``backing_no_bass``). The bass is off by default;
+  (drums, bass, other, vocals[, guitar, piano]) when the run kept them all;
+  else bass, the stems that were kept (default: guitar, drums, vocals, piano)
+  and "other" = the backing minus those; else bass + backing
+  (``backing_no_bass``). The bass is off by default;
 * ``song_timeline.json`` — beats and sections of bass_RS2.xml;
 * ``lyrics.json`` — from vocals_RS2.xml (same "-" / "+" marks);
 * ``cover.jpg`` / ``cover.png`` when the folder has one.
@@ -185,21 +187,34 @@ def stem_plan(folder: Path) -> list[tuple[str, list[Path]]]:
     if backing is not None:
         removed = backing.stem[len("backing_no_"):].split("_")
         if all(k in wav for k in removed):
+            # some of the other stems kept (the default: guitar, drums, vocals, piano): each its
+            # own mixer slider, and "Other" = the backing minus them (what wasn't kept)
+            kept = [k for k in ("drums", "vocals", "guitar", "piano", "other") if k in wav and k not in removed]
+            if kept:
+                rest = [] if "other" in kept else [("other", [backing] + [("-", wav[k]) for k in kept])]
+                return [(k, [wav[k]]) for k in removed] + [(k, [wav[k]]) for k in kept] + rest
             return [(k, [wav[k]]) for k in removed] + [("backing", [backing])]
     return [("bass", [wav["bass"]])] if "bass" in wav else []
 
 
-def _stamp(files: list[Path], shift: float) -> str:
-    return "|".join(f"{p.name}:{p.stat().st_size}:{int(p.stat().st_mtime)}" for p in files) + f"|{shift:g}"
+def _stamp(files: list, shift: float) -> str:
+    def one(p):
+        sign, p = p if isinstance(p, tuple) else ("", p)
+        return f"{sign}{p.name}:{p.stat().st_size}:{int(p.stat().st_mtime)}"
+    return "|".join(one(p) for p in files) + f"|{shift:g}"
 
 
 def encode_ogg(files: list[Path], dest: Path, shift: float) -> None:
-    """``files`` summed, ``shift`` s of silence in front (or cut), as Ogg Vorbis
-    (written in blocks: libsndfile's Vorbis encoder crashes on one big write)."""
+    """``files`` summed (a ("-", path) entry is subtracted), ``shift`` s of
+    silence in front (or cut), as Ogg Vorbis (written in blocks: libsndfile's
+    Vorbis encoder crashes on one big write)."""
     import soundfile as sf
     data, sr = None, None
     for p in files:
+        sign, p = p if isinstance(p, tuple) else ("", p)
         a, r = sf.read(str(p), dtype="float32", always_2d=True)
+        if sign == "-":
+            a = -a
         if sr is None:
             data, sr = a, r
         else:

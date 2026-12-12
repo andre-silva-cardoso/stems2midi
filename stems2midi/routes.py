@@ -90,7 +90,7 @@ def parse_options(form: dict) -> dict:
     midi_raw = str(form.get("midi") or "bass").lower()
     return {
         "model": model,
-        "stems": _list("stems", STEMS, ["bass", "guitar"]),
+        "stems": _list("stems", STEMS, ["bass", "guitar", "drums", "vocals", "piano"]),
         "midi": [] if midi_raw == "none" else _list("midi", STEMS, ["bass"]),
         "backing": str(form.get("backing", "true")).lower() not in ("0", "false", "off", "no"),
         "engine": engine if engine in ENGINES else "auto",

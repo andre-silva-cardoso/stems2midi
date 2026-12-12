@@ -183,3 +183,21 @@ def test_five_string_keeps_the_recordings_cents(tmp_path):
     got = sorted((round(n["t"] - 2.0, 1), [23, 28, 33, 38, 43][n["s"]] + n["f"], n["s"]) for n in wire["notes"])
     assert [(t, m) for t, m, _s in got] == [(round(n["t"], 1), n["m"]) for n in notes]
     assert {s for _t, _m, s in got} == {0, 1, 4}
+
+
+
+def test_kept_stems_and_the_rest_as_other(tmp_path):
+    sf = pytest.importorskip("soundfile")
+    sr = 8000
+    sig = {k: np.full((sr, 1), v, np.float32) for k, v in
+           (("bass", 0.1), ("guitar", 0.2), ("drums", 0.05), ("vocals", 0.15), ("other", 0.07))}
+    for k in ("bass", "guitar", "drums", "vocals"):
+        sf.write(str(tmp_path / f"{k}.wav"), sig[k], sr)
+    back = sig["guitar"] + sig["drums"] + sig["vocals"] + sig["other"]
+    sf.write(str(tmp_path / "backing_no_bass.wav"), back, sr)
+    plan = fp.stem_plan(tmp_path)
+    assert [k for k, _ in plan] == ["bass", "drums", "vocals", "guitar", "other"]
+    srcs = dict(plan)["other"]
+    fp.encode_ogg(srcs, tmp_path / "o.ogg", 0.0)
+    y, _ = sf.read(str(tmp_path / "o.ogg"), dtype="float32")
+    assert abs(float(np.median(y)) - 0.07) < 0.01            # what wasn't kept

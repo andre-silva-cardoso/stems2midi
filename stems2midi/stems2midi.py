@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.9.1"
+__version__ = "1.9.2"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -114,11 +114,14 @@ class Note:
         return self.end - self.start
 
 
+DEFAULT_STEMS = ("bass", "guitar", "drums", "vocals", "piano")   # saved by default (a model may lack some)
+
+
 @dataclass
 class Options:
     model: str = DEFAULT_MODEL
     device: str = "auto"                    # auto | cpu | cuda | mps
-    stems: tuple = ("bass", "guitar")       # stems to write ("all" expands)
+    stems: tuple = DEFAULT_STEMS            # stems to write ("all" expands)
     backing: bool = True                    # write a mix without `backing_remove`
     backing_remove: tuple = ("bass",)
     midi_stems: tuple = ("bass",)           # stems to transcribe
@@ -3015,8 +3018,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Demucs model: " + ", ".join(sorted(MODELS)) + " (default: %(default)s)")
     p.add_argument("--repo", help="local folder with Demucs model files (offline use)")
     p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda", "mps"])
-    p.add_argument("--stems", default="bass,guitar", type=_csv,
-                   help="stems to save, comma list or 'all' (default: bass,guitar)")
+    p.add_argument("--stems", default=",".join(DEFAULT_STEMS), type=_csv,
+                   help="stems to save, comma list or 'all' (default: " + ",".join(DEFAULT_STEMS) + ")")
     p.add_argument("--no-backing", dest="backing", action="store_false",
                    help="don't write the backing track (mix without bass)")
     p.add_argument("--backing-remove", default="bass", type=_csv,
