@@ -300,6 +300,23 @@ arrangement against its named tunings, so the unused string4/string5 now carry
 string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
 *Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
 
+**Notes a semitone off / off the rhythm** (1.8.12), measured against a Guitar
+Pro tab of *The Final Countdown* (1264 notes):
+
+* a short note with no attack of its own, one semitone off the note it grew
+  out of, right before that note is plucked again (A A♯ A, the A♯ ~130 ms) is
+  the fading note's pitch wobbling, not a note: it goes back into the note
+  before. 76 of the 131 extra notes, none of them in the tab; notes 894 → 815
+  with the same 759 matching the tab (F1 0.70 → 0.73). Other songs: 0–2 each;
+* a note shorter than 3/4 of a 1/16, off the 1/16 and triplet grid and
+  crowding a neighbour is strum / fret noise or a slide's passing pitch: it
+  goes into the note before and is listed in the warnings (André Sardet,
+  acoustic: 15, mostly a semitone off; other songs 1–2).
+
+`--cents-min` (ini `cents_min`, default 15 ≈ A444 / A436) sets from how many
+cents off A440 the recording gets a `centOffset`; the notes are read on the
+recording's own grid either way.
+
 **Problems** (1.8.11): the worst signs are listed first as `PROBLEM: …` (red on
 the plugin screen, `!!!` at the end of the command line) and written to
 `_PROBLEMS.txt` in the result folder — the run still finishes. They are: a
@@ -328,7 +345,7 @@ A440 (Alcoolémia's *Não sei se mereço*: +40 cents). The notes are already rea
 on the recording's own grid, so the tab is right, but a bass tuned to A440
 sounds out of tune with the song. After transcribing, the tool measures the
 pitch heard during the long notes against the notes themselves
-(`tuning_cents` in `bass.notes.json`) and, from ±10 cents, writes it as the
+(`tuning_cents` in `bass.notes.json`) and, from ±15 cents (`--cents-min`), writes it as the
 arrangement's `centOffset` (Rocksmith XML → DLC Builder's *A440* tuning pitch,
 and the feedpak), so the tuner asks for the bass that much higher or lower.
 The review's pitch check uses the same offset. Result folders from earlier

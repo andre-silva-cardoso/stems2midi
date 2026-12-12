@@ -380,7 +380,7 @@ def four_string_for_rocksmith(payload: dict) -> tuple[dict, str]:
     return out, msg
 
 
-TUNING_MIN_CENTS = 10    # as stems2midi.TUNING_MIN_CENTS
+TUNING_MIN_CENTS = 15    # as stems2midi.TUNING_MIN_CENTS (the payload's cents_min wins)
 
 
 def recording_cents(payload: dict) -> int:
@@ -390,7 +390,11 @@ def recording_cents(payload: dict) -> int:
         c = int(round(float(payload.get("tuning_cents") or 0)))
     except (TypeError, ValueError):
         return 0
-    return c if TUNING_MIN_CENTS <= abs(c) <= 50 else 0
+    try:
+        lim = float(payload.get("cents_min", TUNING_MIN_CENTS))
+    except (TypeError, ValueError):
+        lim = TUNING_MIN_CENTS
+    return c if c and lim <= abs(c) <= 50 else 0
 
 
 def rs_tuning(strings4: list[int]) -> tuple[list[int], int]:

@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.8.11"
+__version__ = "1.8.12"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -168,6 +168,7 @@ class Options:
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
     auto_sustained: bool = True             # most notes = held notes cut in pieces → transcribe as --sustained
+    cents_min: float = 15.0                 # recording's A440 offset written as centOffset from this many cents
     feedpak: bool = True                    # Artist - Title.feedpak (FeedBack's own song package, stems)
     feedpak_dir: str = ""                   # also copy the .feedpak there (e.g. FeedBack's songs folder)
 
@@ -767,7 +768,7 @@ def estimate_tuning(midi_f: np.ndarray, rms_db: np.ndarray, gate_db: float = -30
 
 
 AUTO_SUSTAINED_SHARE = 0.5   # this share of the notes = one held note cut in pieces → --sustained by itself
-TUNING_MIN_CENTS = 10   # a recording this far from A440 gets a cent offset in the XML / feedpak
+TUNING_MIN_CENTS = 15   # a recording this far from A440 (A444 / A436) gets a cent offset (--cents-min)
 
 
 def notes_cents(y: np.ndarray, sr: int, notes, max_notes: int = 80) -> int | None:
@@ -836,7 +837,7 @@ def ensure_tuning_cents(notes_json: Path, again: bool = False) -> int | None:
     return cents
 
 
-def recheck_folder(folder: Path, shift: float = 0.0) -> list[str]:
+def recheck_folder(folder: Path, shift: float = 0.0, cents_min: float = TUNING_MIN_CENTS) -> list[str]:
     """``--recheck``: this version's checks on a finished result folder, without
     separating or transcribing again — the recording's distance from A440, the
     review (bass.review.txt) and bass vs drums (when the folder kept a drums
@@ -850,8 +851,8 @@ def recheck_folder(folder: Path, shift: float = 0.0) -> list[str]:
     cents = ensure_tuning_cents(nj, again=True)
     if cents is not None:
         lines.append(f"Tuning: the recording is {recording_cents_text(cents)}"
-                     + (f" — centOffset {cents:+d} in the XML / feedpak." if abs(cents) >= TUNING_MIN_CENTS
-                        else " — close enough, no cent offset."))
+                     + (f" — centOffset {cents:+d} in the XML / feedpak." if abs(cents) >= cents_min
+                        else f" — under {cents_min:g} cents (--cents-min), no cent offset."))
     pl = json.loads(nj.read_text(encoding="utf-8"))
     if not pl.get("notes") or not pl.get("tuning"):
         return lines + ["Recheck: no tab in bass.notes.json (nothing to review)."]
@@ -1147,8 +1148,79 @@ def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
     notes = segment_by_onsets(midi_f, rms_db, onsets, hop_s, min_note_s=min_note_ms / 1000.0)
     if sustained:
         notes = merge_double_triggers(notes)
-    return merge_weak_repeats(notes, onset_env, hop_s, REPEAT_MIN_ATTACK, rise_curve=rise_curve,
-                              min_rise_db=SUSTAINED_RISE_DB if sustained else REPEAT_MIN_RISE_DB)
+    notes = merge_weak_repeats(notes, onset_env, hop_s, REPEAT_MIN_ATTACK, rise_curve=rise_curve,
+                               min_rise_db=SUSTAINED_RISE_DB if sustained else REPEAT_MIN_RISE_DB)
+    return drop_semitone_blips(notes) if DROP_BLIPS else notes
+
+
+FLICK_OFF_S = 0.035     # off the 1/16 and triplet grid by more than this …
+FLICK_CROWD = 0.6       # … starting within this share of a 1/16 of a neighbour …
+FLICK_MAX = 0.75        # … and shorter than this share of a 1/16
+
+
+def drop_offbeat_flicks(notes: list[Note], beats=None, bpm: float = 0.0) -> tuple[list[Note], list[float]]:
+    """Notes the song's rhythm can't have: shorter than 3/4 of a 1/16, off the
+    1/16 and triplet grid, and crowding a neighbour (starting within 0.6 of a
+    1/16 of it). Strum or fret noise on an acoustic track, or a slide's
+    passing pitch — André Sardet "Foi Feitiço" (acoustic): 19, mostly a
+    semitone off; The Final Countdown: 2 (in the synth intro). They go into
+    the note before (or are dropped when there is none). Returns (notes,
+    start times of the ones that went)."""
+    b = np.asarray(beats if beats is not None else [], float)
+    if len(notes) < 3 or len(b) < 4:
+        return notes, []
+    step = float(np.median(np.diff(b)))
+    s16 = step / 4
+    pre = np.arange(b[0] - step, notes[0].start - step, -step)[::-1]
+    post = np.arange(b[-1] + step, notes[-1].end + step, step)
+    bb = np.concatenate([pre, b, post])
+    d = np.diff(bb)
+    grid = np.sort(np.concatenate([bb] + [bb[:-1] + k * d for k in (0.25, 0.5, 0.75, 1 / 3, 2 / 3)]))
+    ns = sorted(notes, key=lambda x: x.start)
+
+    def off(t):
+        return float(np.min(np.abs(grid - t)))
+    out: list[Note] = []
+    gone: list[float] = []
+    for i, n in enumerate(ns):
+        prv = out[-1] if out else None
+        nxt = ns[i + 1] if i + 1 < len(ns) else None
+        crowd = (prv is not None and n.start - prv.start < FLICK_CROWD * s16) or \
+                (nxt is not None and nxt.start - n.start < FLICK_CROWD * s16)
+        if crowd and n.duration < FLICK_MAX * s16 and off(n.start) > FLICK_OFF_S \
+                and not (nxt is not None and nxt.start - n.start < FLICK_CROWD * s16 and off(nxt.start) > FLICK_OFF_S
+                         and nxt.duration < FLICK_MAX * s16 and prv is None):
+            gone.append(round(n.start, 3))
+            if prv is not None and n.start - prv.end < 0.05:
+                out[-1] = replace(prv, end=max(prv.end, n.end))
+            continue
+        out.append(n)
+    return out, gone
+
+
+DROP_BLIPS = True
+BLIP_MAX_S = 0.2       # a pitch wobble this short …
+BLIP_GAP_S = 0.03
+
+
+def drop_semitone_blips(notes: list[Note]) -> list[Note]:
+    """A short note with no attack of its own, one semitone off the note it
+    grew out of, right before a re-plucked note (A A♯ A, the A♯ ~130 ms):
+    the pitch of a fading / muted note wobbling just before the next pluck,
+    not a note. It goes back into the note before. On The Final Countdown
+    (vs. its Guitar Pro tab) these were 76 of the 131 extra notes; none
+    matched a tab note."""
+    out: list[Note] = []
+    for j, n in enumerate(notes):
+        if out and n.legato and n.duration <= BLIP_MAX_S and j + 1 < len(notes):
+            a, c = out[-1], notes[j + 1]
+            if (abs(n.pitch - a.pitch) == 1 and n.start - a.end < BLIP_GAP_S
+                    and c.start - n.end < BLIP_GAP_S and not c.legato
+                    and c.pitch != n.pitch and abs(c.pitch - a.pitch) <= 2):
+                a.end = n.end
+                continue
+        out.append(n)
+    return out
 
 
 def _lift_floor(y: np.ndarray, sr: int, f0: np.ndarray, f_lo: float, f_hi: float,
@@ -2434,6 +2506,13 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     res.warnings.append(f"[{_stem}] {k} repeated note(s) without an attack of their own (noise "
                                         "just before the attack, or one sound cut in two) merged into the "
                                         "real one.")
+                ns, flicks = drop_offbeat_flicks(ns, beats, bpm)
+                if flicks:
+                    res.warnings.append(
+                        f"[{_stem}] {len(flicks)} very short note(s) off the beat grid, crowding the next or "
+                        "previous note (faster than the song's 1/16s: strum / fret noise, a slide's passing "
+                        "pitch) merged into their neighbour: " + ", ".join(_mmss(t) for t in flicks[:12])
+                        + (" …" if len(flicks) > 12 else "") + ".")
                 return ns
             # a Guitar Pro / MIDI / MusicXML file for this stem: bass (--sections-from /
             # --notes-from) or the lead guitar (--lead-sections-from / --lead-notes-from)
@@ -2594,7 +2673,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     rec_cents = notes_cents(stems_audio[stem], sr, [(n.start, n.duration, n.pitch) for n in notes])
                 except Exception as e:  # noqa: BLE001 — an extra
                     log.debug("tuning (cents): %s", e)
-                if rec_cents is not None and abs(rec_cents) >= TUNING_MIN_CENTS:
+                if rec_cents is not None and abs(rec_cents) >= opts.cents_min:
                     res.warnings.append(
                         ("Lead — " if lead else "") + f"The recording is {recording_cents_text(rec_cents)}: "
                         f"centOffset {rec_cents:+d} in the Rocksmith XML and the feedpak, so the tuner asks for "
@@ -2620,7 +2699,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 **({"parts": opts.parts} if opts.parts and opts.parts.strip().lower() != "auto" else {}),
                 **{k: str(v) for k, v in (opts.meta or {}).items() if v and k in ("artist", "title", "album", "year")},
                 "duration": round(float(mix_mono.shape[-1]) / sr, 3),
-                **({"tuning_cents": rec_cents} if rec_cents is not None else {}),
+                **({"tuning_cents": rec_cents, "cents_min": opts.cents_min} if rec_cents is not None else {}),
                 "beats": [round(float(b), 4) for b in beats],
                 **({"downbeats": [round(float(b), 4) for b in downbeats]} if downbeats is not None
                    and len(downbeats) else {}),
@@ -3037,6 +3116,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--cents-min", type=float, default=TUNING_MIN_CENTS, metavar="CENTS",
+                   help="write the recording's distance from A440 as the arrangement's centOffset from this many "
+                        "cents (default 15: A444 / A436 and beyond; 0 = always, 51 = never; ini: cents_min)")
     p.add_argument("--no-auto-sustained", dest="auto_sustained", action="store_false",
                    help="don't switch to --sustained by itself when most notes are one held note cut in pieces")
     p.add_argument("--recheck", action="store_true",
@@ -3397,18 +3479,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.recheck:
             print("Checking the transcription again (no new separation / transcription)…")
             try:
-                for line in recheck_folder(folder, shift or 0.0):
+                for line in recheck_folder(folder, shift or 0.0, float(args.cents_min)):
                     print(line)
             except Exception as e:  # noqa: BLE001
                 print(f"warning: recheck not finished: {e}")
         for nj_name in ("bass.notes.json", "guitar.notes.json"):
             if (folder / nj_name).is_file():
+                try:                            # this run's --cents-min / stems2midi.ini for the XML
+                    _pl = json.loads((folder / nj_name).read_text(encoding="utf-8"))
+                    if _pl.get("cents_min") != float(args.cents_min):
+                        _pl["cents_min"] = float(args.cents_min)
+                        (folder / nj_name).write_text(json.dumps(_pl, indent=1), encoding="utf-8")
+                except (OSError, ValueError):
+                    pass
                 try:
                     c = ensure_tuning_cents(folder / nj_name)
                 except Exception as e:  # noqa: BLE001 — an extra
                     c = None
                     log.debug("tuning (cents): %s", e)
-                if c is not None and abs(c) >= TUNING_MIN_CENTS and not (args.recheck and nj_name.startswith("bass")):
+                if c is not None and abs(c) >= float(args.cents_min) and not (args.recheck and nj_name.startswith("bass")):
                     print(f"{nj_name.split('.')[0].capitalize()}: the recording is {recording_cents_text(c)} — "
                           f"centOffset {c:+d} in the XML / feedpak (tuner asks for that).")
         try:
@@ -3502,6 +3591,7 @@ def main(argv: list[str] | None = None) -> int:
         fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
+        cents_min=float(args.cents_min),
     )
 
     last = {"pct": -1}

@@ -315,6 +315,8 @@ def test_recording_cents_goes_into_the_xml():
     import rsexport as rx
     assert rx.recording_cents({"tuning_cents": 44}) == 44
     assert rx.recording_cents({"tuning_cents": 6}) == 0        # too small to matter
+    assert rx.recording_cents({"tuning_cents": 12}) == 0       # A443: under the default 15
+    assert rx.recording_cents({"tuning_cents": 12, "cents_min": 10}) == 12
     assert rx.recording_cents({}) == 0
     try:
         rx.load_gp2rs()
@@ -328,3 +330,26 @@ def test_recording_cents_goes_into_the_xml():
                    for i in range(16)]}
     root = ET.fromstring(rx.export_xml(p)[0].encode("utf-8"))
     assert root.findtext("centOffset") == "-23"
+
+
+# ── notes the rhythm / pitch can't have ──────────────────────────────────────
+
+def test_semitone_blips_go_back_into_the_note():
+    import stems2midi as s2m
+    N = s2m.Note
+    notes = [N(0.0, 0.37, 30), N(0.37, 0.50, 31, legato=True), N(0.50, 0.75, 30),      # A A# A: a wobble
+             N(1.0, 1.13, 33), N(1.13, 1.26, 34, legato=True), N(1.26, 1.5, 34, legato=True),   # a hammer-on
+             N(2.0, 2.12, 35), N(2.12, 2.25, 36), N(2.25, 2.5, 35)]                    # plucked: stays
+    out = s2m.drop_semitone_blips(notes)
+    assert [n.pitch for n in out] == [30, 30, 33, 34, 34, 35, 36, 35]
+    assert out[0].end == 0.50
+
+
+def test_offbeat_flicks_merge_into_the_note_before():
+    import stems2midi as s2m
+    N = s2m.Note
+    beats = [i * 0.62 for i in range(20)]                    # 96.77 BPM, a 1/16 = 0.155 s
+    notes = [N(0.62, 1.20, 33), N(1.24, 1.30, 34), N(1.30, 2.40, 33),   # 1.24 on the grid: stays
+             N(2.48, 3.15, 31), N(3.15, 3.21, 32), N(3.21, 3.70, 31)]   # 3.15: off-grid flick
+    out, gone = s2m.drop_offbeat_flicks(notes, beats, 96.77)
+    assert gone == [3.15] and len(out) == 5 and out[3].end == 3.21
