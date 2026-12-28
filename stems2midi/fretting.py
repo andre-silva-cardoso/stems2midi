@@ -196,11 +196,13 @@ class Weights:
     string_skip: float = 0.3     # per string skipped between consecutive notes
     low_stretch: float = 0.5     # using all 4 fingers in positions below the 5th fret
     reach: float = 0.05          # per fret between index finger and lowest fretted note
-    # an open string in a fast run that changes string (A open ↔ G on the E
-    # string, < 0.2 s apart): the same note on the string above (5th fret)
-    # keeps the hand on one string — Incubus "Drive"
-    open_cross: float = 0.4
-    open_cross_s: float = 0.2
+    # an open string right next to (< 0.6 s) a fretted note on the string
+    # just below it (A open ↔ G on the E string): the same note on that
+    # string's 5th fret keeps the hand on one string. Fit on Incubus "Drive"'s
+    # official chart (string/fret agreement 0.71 → 0.91) and six hand charts
+    # (mean 0.88 → 0.91; Phil Collins +3 %, Manic −1.7 %).
+    open_cross: float = 1.0
+    open_cross_s: float = 0.6
 
 
 @dataclass
@@ -439,9 +441,10 @@ def _string_cost(prev_f: tuple, f: tuple, w: Weights, ioi: float | None = None) 
         return 0.0
     skip = abs(min(s for s, _ in f) - min(s for s, _ in prev_f)) - 1
     c = w.string_skip * max(0, skip)
-    if ioi is not None and ioi < w.open_cross_s and len(f) == 1 and len(prev_f) == 1 \
-            and f[0][0] != prev_f[0][0] and (f[0][1] == 0) != (prev_f[0][1] == 0):
-        c += w.open_cross              # open string ↔ fretted note on another string, fast
+    if ioi is not None and ioi < w.open_cross_s and len(f) == 1 and len(prev_f) == 1:
+        (s1, f1), (s0, f0) = f[0], prev_f[0]
+        if (f1 == 0 and f0 > 0 and s0 == s1 - 1) or (f0 == 0 and f1 > 0 and s1 == s0 - 1):
+            c += w.open_cross          # open string ↔ fretted note on the string just below
     return c
 
 

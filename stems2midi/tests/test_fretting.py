@@ -277,6 +277,6 @@ def test_fast_open_string_crossing_uses_the_string_above():
     notes = [NS(start=i * 0.15, end=i * 0.15 + 0.12, pitch=p) for i, p in enumerate(seq)]
     res = fr.assign_frets(notes, [28, 33, 38, 43])
     assert {(n.string, n.fret) for n in res.notes if n.pitch == 33} == {(0, 5)}
-    slow = [NS(start=i * 0.6, end=i * 0.6 + 0.5, pitch=p) for i, p in enumerate(seq)]
+    slow = [NS(start=i * 0.8, end=i * 0.8 + 0.6, pitch=p) for i, p in enumerate(seq)]
     res = fr.assign_frets(slow, [28, 33, 38, 43])
     assert {(n.string, n.fret) for n in res.notes if n.pitch == 33} == {(1, 0)}     # slow: open A stays

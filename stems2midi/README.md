@@ -363,11 +363,12 @@ once, with these priorities:
 2. **at or below the 12th fret** — +0.5 per fret above 12;
 3. tie-breakers: lower positions, no string skipping, no 4-finger stretch below
    the 5th fret, open strings free in the first positions but discouraged when
-   the hand sits at the 5th fret or higher; in a fast run (< 0.2 s) an open
-   string next to a fretted note on another string costs 0.4, so the note goes
-   to the string above at the 5th fret and the hand stays on one string
-   (Incubus *Drive*: A0 E3 A0 E3 → E5 E3 E5 E3; the hand charts of five songs
-   unchanged but for 5 notes of 847 in one).
+   the hand sits at the 5th fret or higher; an open string within 0.6 s of a
+   fretted note on the string just below it costs 1.0, so the note goes to
+   that string's 5th fret and the hand stays on one string (Incubus *Drive*:
+   A0 E3 A0 E3 → E5 E3 E5 E3). String/fret agreement with Drive's official
+   chart 0.71 → 0.91; with six hand charts 0.88 → 0.91 on average (Phil
+   Collins +3 %, Manic −1.7 %, the others within 1 %).
 
 The optimum over the whole line is found by dynamic programming (Viterbi over
 fingering × hand position), so it can accept a slightly higher position now to
