@@ -268,3 +268,15 @@ def test_choose_tuning():
     assert preset == "4" and "sub-octave" in why and "auto5" in why
     assert fr.choose_tuning(sub, five=True)[0] == "5"
     assert fr.choose_tuning([])[0] == "4"
+
+
+def test_fast_open_string_crossing_uses_the_string_above():
+    # A open ↔ G (E string, 3rd fret) every 0.15 s: A on the E string's 5th fret (Incubus "Drive")
+    from types import SimpleNamespace as NS
+    seq = [33, 31] * 6
+    notes = [NS(start=i * 0.15, end=i * 0.15 + 0.12, pitch=p) for i, p in enumerate(seq)]
+    res = fr.assign_frets(notes, [28, 33, 38, 43])
+    assert {(n.string, n.fret) for n in res.notes if n.pitch == 33} == {(0, 5)}
+    slow = [NS(start=i * 0.6, end=i * 0.6 + 0.5, pitch=p) for i, p in enumerate(seq)]
+    res = fr.assign_frets(slow, [28, 33, 38, 43])
+    assert {(n.string, n.fret) for n in res.notes if n.pitch == 33} == {(1, 0)}     # slow: open A stays

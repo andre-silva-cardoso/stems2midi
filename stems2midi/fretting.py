@@ -196,6 +196,11 @@ class Weights:
     string_skip: float = 0.3     # per string skipped between consecutive notes
     low_stretch: float = 0.5     # using all 4 fingers in positions below the 5th fret
     reach: float = 0.05          # per fret between index finger and lowest fretted note
+    # an open string in a fast run that changes string (A open ↔ G on the E
+    # string, < 0.2 s apart): the same note on the string above (5th fret)
+    # keeps the hand on one string — Incubus "Drive"
+    open_cross: float = 0.4
+    open_cross_s: float = 0.2
 
 
 @dataclass
@@ -379,7 +384,7 @@ def assign_frets(notes: Sequence, tuning: str | Sequence[int] | Tuning | None = 
                     # discouraged when the hand sits higher up the neck.
                     best: dict = {}
                     for pi, (pf, pa, pc, _) in enumerate(prev_states):
-                        c = pc + lc + _string_cost(pf, f, w)
+                        c = pc + lc + _string_cost(pf, f, w, ioi)
                         if pa is not None and pa >= 5:
                             c += w.open_string * len(f)
                         if pa not in best or c < best[pa][0]:
@@ -389,7 +394,7 @@ def assign_frets(notes: Sequence, tuning: str | Sequence[int] | Tuning | None = 
                     continue
                 bc, bi = INF, -1
                 for pi, (pf, pa, pc, _) in enumerate(prev_states):
-                    c = pc + lc + _string_cost(pf, f, w)
+                    c = pc + lc + _string_cost(pf, f, w, ioi)
                     if pa is not None and pa != a:
                         c += mult * (w.shift + w.shift_per_fret * abs(a - pa))
                     if c < bc:
@@ -429,11 +434,15 @@ def assign_frets(notes: Sequence, tuning: str | Sequence[int] | Tuning | None = 
     return FretResult(out, tun, anchors, warnings, round(total, 3))
 
 
-def _string_cost(prev_f: tuple, f: tuple, w: Weights) -> float:
+def _string_cost(prev_f: tuple, f: tuple, w: Weights, ioi: float | None = None) -> float:
     if not prev_f or not f:
         return 0.0
     skip = abs(min(s for s, _ in f) - min(s for s, _ in prev_f)) - 1
-    return w.string_skip * max(0, skip)
+    c = w.string_skip * max(0, skip)
+    if ioi is not None and ioi < w.open_cross_s and len(f) == 1 and len(prev_f) == 1 \
+            and f[0][0] != prev_f[0][0] and (f[0][1] == 0) != (prev_f[0][1] == 0):
+        c += w.open_cross              # open string ↔ fretted note on another string, fast
+    return c
 
 
 # ── tuning suggestion ───────────────────────────────────────────────────────

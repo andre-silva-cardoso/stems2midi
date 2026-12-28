@@ -76,6 +76,8 @@ USAR
     --tuning 4            (sempre 4 cordas E)        --tuning 5   (5 cordas B E A D G)
     --tuning drop-d
     --tuning "C#1 F#1 B1 E2"                         --tuning=-1,-1,-1,-1
+• Cordas soltas em passagens rápidas a mudar de corda (Lá solto ↔ Sol na corda Mi): a
+  tablatura usa a corda acima na casa 5 (Mi 5 em vez de Lá 0), a mão fica numa corda só.
 • Notas a meio-tom / fora do ritmo: uma nota curta sem ataque próprio, meio-tom ao lado da nota
   de onde vem, mesmo antes de essa nota ser tocada outra vez (Lá Lá# Lá), volta para a nota
   anterior (The Final Countdown: 76 notas a mais removidas, nenhuma estava na tablatura GP).
