@@ -109,6 +109,7 @@ def parse_options(form: dict) -> dict:
         "notes_track": clean_text(form.get("notes_track"), 60),
         "only": _only(form.get("only")),
         "sustained": str(form.get("sustained", "")).lower() in ("1", "true", "on", "yes"),
+        "picked": str(form.get("picked", "")).lower() in ("1", "true", "on", "yes"),
         "language": _language(form.get("language")),
         "fetch_meta": str(form.get("fetch_meta", "")).lower() in ("1", "true", "on", "yes"),
         "lead": str(form.get("lead", "")).lower() in ("1", "true", "on", "yes"),
@@ -272,6 +273,8 @@ def build_command(python: str, input_path: Path, out_dir: Path, opts: dict) -> l
         cmd.append(f"--only={opts['only']}")
     if opts.get("sustained"):
         cmd.append("--sustained")
+    if opts.get("picked"):
+        cmd.append("--picked")
     if opts.get("fetch_meta"):
         cmd.append("--fetch-meta")
     if opts.get("lead"):

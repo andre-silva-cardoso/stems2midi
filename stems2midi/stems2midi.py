@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.9.5"
+__version__ = "1.9.6"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -171,6 +171,7 @@ class Options:
     lead_sections_from: str | None = None   # Guitar Pro with one example of each part of the lead guitar
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
+    picked: bool = False                    # played with a pick (Rocksmith bassPick)
     auto_sustained: bool = True             # most notes = held notes cut in pieces → transcribe as --sustained
     cents_min: float = 15.0                 # recording's A440 offset written as centOffset from this many cents
     feedpak: bool = True                    # Artist - Title.feedpak (FeedBack's own song package, stems)
@@ -2776,6 +2777,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 **({"keep_accents": True} if opts.keep_accents else {}),
                 **({"only": opts.only} if opts.only else {}),
                 **({"sustained": True} if opts.sustained or auto_sus else {}),
+                **({"picked": True} if opts.picked and stem == "bass" else {}),
                 **({"sustained_auto": True} if auto_sus and not opts.sustained else {}),
                 **({"bpm_set": True} if opts.bpm else {}),
                 **({"notes_from": Path(nf_file).name} if nf_file and not sec_file else {}),
@@ -3164,6 +3166,11 @@ def build_parser() -> argparse.ArgumentParser:
                         "name; default: the bass track)")
     p.add_argument("--no-suggest", action="store_true",
                    help="don't look for options worth a re-run (--sustained, --only, --bpm, --notes-from)")
+    p.add_argument("--picked", dest="picked", action="store_const", const="yes", default=None,
+                   help="the bass is played with a pick: Rocksmith's arrangement shows it (bassPick, DLC "
+                        "Builder 'Bass picked'); kept for re-runs on the folder (ini: picked = yes)")
+    p.add_argument("--fingered", dest="picked", action="store_const", const="no",
+                   help="played with the fingers (the default): undoes an earlier --picked")
     p.add_argument("--sustained", action="store_true",
                    help="ballads / long held notes (over strings, pads): a repeated note counts only when "
                         "it is clearly plucked again — no more one long note cut into many")
@@ -3429,6 +3436,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Bass only in (from the earlier result): {args.only}")
         if not _truthy(args.sustained) and old.get("sustained") and not old.get("sustained_auto"):
             args.sustained = True
+        if args.picked is None and old.get("picked"):
+            args.picked = "yes"
             print("Long held notes (--sustained) as in the earlier result")
         if not args.bpm and old.get("bpm_set") and old.get("bpm"):
             args.bpm = float(old["bpm"])
@@ -3558,6 +3567,10 @@ def main(argv: list[str] | None = None) -> int:
             nj.write_text(json.dumps(pl), encoding="utf-8")
             print(f"Bass only in {args.only}: {before - len(pl['notes'])} of {before} notes dropped "
                   f"(all kept in {full.name}).")
+        if args.picked is not None and nj.is_file():           # pick / fingers, kept for re-exports
+            pl = json.loads(nj.read_text(encoding="utf-8"))
+            pl["picked"] = _truthy(args.picked)
+            nj.write_text(json.dumps(pl, indent=1), encoding="utf-8")
         if args.phrase_bars is not None and nj.is_file():     # remember it for later re-exports
             pl = json.loads(nj.read_text(encoding="utf-8"))
             pl["phrase_bars"] = max(0, args.phrase_bars)
@@ -3677,7 +3690,7 @@ def main(argv: list[str] | None = None) -> int:
         fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
-        cents_min=float(args.cents_min),
+        cents_min=float(args.cents_min), picked=_truthy(args.picked) if args.picked is not None else False,
     )
 
     last = {"pct": -1}

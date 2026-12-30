@@ -506,11 +506,12 @@ def export_xml(payload: dict, *, title: str = "", artist: str = "", album: str =
         round(song_len, 3), -beat_map[0][0], beats, sections, rs_notes, [], [], anchors,
         round(bpm, 3))
     return _finish(xml_text, notes, parts, beat_map, offsets,
-                   int(payload.get("cent_offset") or 0) + recording_cents(payload), arrangement), warnings
+                   int(payload.get("cent_offset") or 0) + recording_cents(payload), arrangement,
+                   picked=bool(payload.get("picked"))), warnings
 
 
 def _finish(xml_text: str, notes: list[dict], parts: list[Part], beat_map, offsets,
-            cent_offset: int = 0, arrangement: str = "Bass") -> str:
+            cent_offset: int = 0, arrangement: str = "Bass", picked: bool = False) -> str:
     """Add what gp2rs doesn't write: slap/pluck, COUNT/END phrases,
     arrangement properties."""
     root = ET.fromstring(xml_text)
@@ -581,12 +582,12 @@ def _finish(xml_text: str, notes: list[dict], parts: list[Part], beat_map, offse
     props = {
         "represent": "1", "bonusArr": "0", "standardTuning": "1" if not any(offsets) else "0",
         "nonStandardChords": "0", "barreChords": "0", "powerChords": "0", "dropDPower": "0",
-        "openChords": "0", "fingerPicking": "0" if techs & {"slap", "pop"} else "1",
+        "openChords": "0", "fingerPicking": "0" if techs & {"slap", "pop"} or picked else "1",
         "pickDirection": "0", "doubleStops": "0", "palmMutes": "0", "harmonics": "0",
         "pinchHarmonics": "0", "hopo": "1" if legato else "0", "tremolo": "0", "slides": "0",
         "unpitchedSlides": "0", "bends": "0", "tapping": "0", "vibrato": "0", "fretHandMutes": "0",
         "slapPop": "1" if techs & {"slap", "pop"} else "0", "twoFingerPicking": "0",
-        "fifthsAndOctaves": "0", "syncopation": "0", "bassPick": "0",
+        "fifthsAndOctaves": "0", "syncopation": "0", "bassPick": "1" if picked else "0",
         "sustain": "1" if any(float(e.get("sustain", 0)) > 0 for e in root.iter("note")) else "0",
         "pathLead": "0", "pathRhythm": "0", "pathBass": "1",
     }

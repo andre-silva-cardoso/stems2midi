@@ -353,3 +353,14 @@ def test_bar_lines_from_tracked_downbeats():
     # too few or scattered downbeats: the notes decide
     bm3 = rx.make_beat_map(p["beats"], p["bpm"], p["notes"], p["duration"], downbeats=downs[:2])
     assert bm3 == bm
+
+
+def test_picked_bass_sets_bass_pick():
+    _gp2rs_or_skip()
+    p = _payload()
+    root = ET.fromstring(rx.export_xml(p)[0].encode("utf-8"))
+    assert root.find("arrangementProperties").get("bassPick") == "0"
+    p["picked"] = True
+    root = ET.fromstring(rx.export_xml(p)[0].encode("utf-8"))
+    ap = root.find("arrangementProperties")
+    assert ap.get("bassPick") == "1" and ap.get("fingerPicking") == "0"

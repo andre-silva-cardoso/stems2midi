@@ -132,6 +132,7 @@ Main options (`--help` lists all):
 | `--quantize` | `0` | snap to 1/8, 1/16 or 1/32 notes on the detected beat grid |
 | `--bpm` | auto | force the MIDI tempo |
 | `--tuning` | `auto` | bass tuning for the tab: `auto` (4-string E standard, E♭ standard or Drop D from the lowest note played often — see below), `auto5` (the same, or 5-string B standard), `4`, `5`, `5c`, `drop-d`, `eb`, `d-standard`, `drop-c`, `5-drop-a`, note names `"D1 A1 D2 G2"`, MIDI `26,33,38,43`, offsets `--tuning=-2,0,0,0`, or `none` |
+| `--picked` / `--fingered` | fingered | the bass is played with a pick: the Rocksmith XML says so (`bassPick="1"`, DLC Builder *Bass picked*); kept for re-runs on the folder; ini `picked = yes`. Not detected from the audio (see below) |
 | `--max-fret` | `24` | highest fret on the neck |
 | `--fmin/--fmax` | `B0`/`G4` for bass | pitch range |
 | `--shifts N` | `1` | Demucs test-time augmentation: slightly better, N× slower |
@@ -299,6 +300,14 @@ current version (no new separation; the earlier beats, parts and slap kept).
 arrangement against its named tunings, so the unused string4/string5 now carry
 string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
 *Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
+
+**Pick or fingers** (1.9.6): tried to tell them apart from the stem (attack
+brightness, click shape, rise time) on four labelled songs — Nestor and In the
+End (picked), Drive and Fear of the Dark (fingers). The bass's tone and the mix
+weigh more than the attack: Fear of the Dark (fingers) has the sharpest
+attacks, Drive (fingers) the softest, the picked songs fall in between. So it
+is an option for now (`--picked`, a checkbox on the plugin screen); detection
+needs many more labelled songs.
 
 **Fast repeats of one note** (1.9.5): palm-muted 8ths or picked 16ths on one
 note barely dip in the low end, so they came out as one long note (The Final

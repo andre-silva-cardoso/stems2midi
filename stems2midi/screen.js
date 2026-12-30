@@ -235,6 +235,7 @@ async function submit() {
     fd.append('parts', $('#s2m-parts').value.trim());
     fd.append('only', $('#s2m-only').value.trim());
     fd.append('sustained', $('#s2m-sustained').checked ? 'true' : 'false');
+    fd.append('picked', $('#s2m-picked') && $('#s2m-picked').checked ? 'true' : 'false');
     const nf = $('#s2m-notes-file').files[0];
     if (nf) {
         fd.append('notes_file', nf, nf.name);

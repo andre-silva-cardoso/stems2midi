@@ -64,6 +64,7 @@ CLI_KEYS = {
     "keep_accents": "keep_accents",
     "rs_5string": "rs_5string",
     "sustained": "sustained",
+    "picked": "picked",
     "charter": "charter",
     "dlc_project": "dlc_project",
     "fetch_meta": "fetch_meta",
