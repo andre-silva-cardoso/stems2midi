@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.9.6"
+__version__ = "1.9.7"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -1085,8 +1085,10 @@ SUSTAINED_RISE_DB = 4.0   # --sustained: a same-pitch note is a re-pluck only if
 
 def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
                     min_note_ms: float = 60.0, gate_db: float = -45.0,
-                    progress: ProgressCB = None, sustained: bool = False) -> list[Note]:
-    """Monophonic transcription of a mono signal ``y`` at ``sr``. ``sustained``
+                    progress: ProgressCB = None, sustained: bool = False,
+                    debug: dict | None = None) -> list[Note]:
+    """Monophonic transcription of a mono signal ``y`` at ``sr``. ``debug``: a dict that gets the
+    curves (pitch, levels, onset strength) — dataset.py keeps them to re-run segmentation. ``sustained``
     (ballads, long notes over strings / pads): a same-pitch note only counts as
     a re-pluck when the level clearly rises, and double triggers are merged."""
     import librosa
@@ -1152,6 +1154,9 @@ def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
 
     with np.errstate(divide="ignore", invalid="ignore"):
         midi_f = 69 + 12 * np.log2(f0 / 440.0)
+    if debug is not None:
+        debug.update(midi_f=midi_f, rms_db=rms_db, onset_env=onset_env, rise_curve=rise_curve,
+                     hop_s=hop_s, onsets=list(onsets), soft=list(_SOFT_ONSETS))
     cb(0.95, "transcribe", "Segmenting notes…")
     notes = segment_by_onsets(midi_f, rms_db, onsets, hop_s, min_note_s=min_note_ms / 1000.0)
     if sustained:

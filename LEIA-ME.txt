@@ -108,6 +108,18 @@ USAR
   (DLC Builder: afinação A440 → p. ex. 451 Hz) e no feedpak; o afinador pede o baixo assim. A
   tablatura já estava certa. Pastas de versões anteriores: corra a pasta outra vez.
 
+MEDIR CONTRA CHARTS DE OUTROS CHARTERS (dataset.bat)
+• Desempacote os charts (CDLC de bons charters, músicas oficiais) com a ferramenta habitual:
+  uma pasta por música com o XML do baixo (arr_bass_RS2.xml, *_bass.xml…) e o áudio (.ogg/.wav).
+  No PC com placa gráfica:
+    dataset.bat scan "D:\CDLC\desempacotados"                  etiquetas (palheta, slap…): segundos
+    dataset.bat run  "D:\CDLC\desempacotados" --shuffle --limit 50
+    dataset.bat run  "D:\CDLC\desempacotados" --where picked --limit 40
+  Resultados em _stems2midi_dataset\ (index.csv; songs\<id>\result.json e curves.npz; o stem do
+  baixo fica em bass.flac e é reaproveitado). Pode parar e continuar: as músicas já feitas são
+  saltadas (--force refaz). --where: picked, fingered, slap, repeats, ou parte do nome do
+  charter / música. Para partilhar os resultados copie a pasta sem os .flac.
+
 PREFERÊNCIAS (stems2midi.ini)
 • O instalador cria %APPDATA%\stems2midi\stems2midi.ini com:
     lead_silence = <segundos>   silêncio que o EOF põe no início do guitar.ogg (o XML é deslocado)

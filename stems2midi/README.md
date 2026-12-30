@@ -484,6 +484,32 @@ chart's own sync error vs. the detected attacks, string/fret agreement of
 `fretting.py` with your tab, beat-tracking accuracy and the techniques your
 chart uses.
 
+## Measuring against other charters (`dataset.py`)
+
+To tune the transcription on many songs: unpack charts you have (CDLC from
+experienced charters, official songs) with your usual tool so each song folder
+holds the bass arrangement XML (`arr_bass_RS2.xml`, `*_bass.xml`…) and the
+song's audio (`.ogg` / `.wav`) anywhere below it, then on the PC with the GPU:
+
+```bat
+dataset.bat scan "D:\CDLC\unpacked"                       :: labels only: seconds
+dataset.bat run  "D:\CDLC\unpacked" --shuffle --limit 50   :: separate + transcribe + compare
+dataset.bat run  "D:\CDLC\unpacked" --where picked --limit 40
+```
+
+`scan` writes `_stems2midi_dataset\index.csv` (charter = first folder under
+the root, artist / title, pick or fingers, slap / pop and other techniques,
+tuning, tempo, fast repeats). `run` separates the bass (BS-RoFormer, kept as
+`songs\<id>\bass.flac`), transcribes it and compares with the chart:
+`songs\<id>\result.json` (note F1, missed fast repeats, the chart's and this
+version's notes, the slap guess) and `curves.npz` (pitch / level / onset
+curves and attack features at every chart note — enough to re-run the
+segmentation without the audio). A song with results is skipped, so a run can
+stop and go on later; `--force` redoes it. `--where` takes `picked`,
+`fingered`, `slap`, `repeats` (≥ 20 % fast repeats) or part of a charter's /
+song's name. To share the results, copy the folder without the `.flac` files.
+It reads XML and audio only.
+
 ## Defaults (`stems2midi.ini`)
 
 Any command-line option can get a default in `stems2midi.ini` — the Windows

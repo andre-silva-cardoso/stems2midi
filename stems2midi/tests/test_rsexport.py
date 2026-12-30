@@ -364,3 +364,23 @@ def test_picked_bass_sets_bass_pick():
     root = ET.fromstring(rx.export_xml(p)[0].encode("utf-8"))
     ap = root.find("arrangementProperties")
     assert ap.get("bassPick") == "1" and ap.get("fingerPicking") == "0"
+
+
+def test_dataset_scan_finds_bass_charts(tmp_path):
+    _gp2rs_or_skip()
+    import dataset
+    p = _payload()
+    p["picked"] = True
+    song = tmp_path / "root" / "Shotfirer" / "Band_Song_v1_p"
+    (song / "songs" / "arr").mkdir(parents=True)
+    (song / "audio").mkdir()
+    (song / "songs" / "arr" / "band_bass.xml").write_text(rx.export_xml(p, title="Song", artist="Band")[0],
+                                                          encoding="utf-8")
+    (song / "audio" / "song.ogg").write_bytes(b"x" * 100)
+    (song / "audio" / "song_preview.ogg").write_bytes(b"x" * 500)
+    rows = dataset.scan(tmp_path / "root", tmp_path / "out")
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["id"] == "Shotfirer__Band_Song_v1_p" and r["charter"] == "Shotfirer"
+    assert r["picked"] is True and r["audio"].endswith("song.ogg") and r["notes"] == len(p["notes"])
+    assert (tmp_path / "out" / "index.csv").is_file()
