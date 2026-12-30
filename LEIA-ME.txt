@@ -108,6 +108,16 @@ USAR
   (DLC Builder: afinação A440 → p. ex. 451 Hz) e no feedpak; o afinador pede o baixo assim. A
   tablatura já estava certa. Pastas de versões anteriores: corra a pasta outra vez.
 
+GUITARRA RITMO EM GUITAR PRO (rhythm.bat, experimental)
+• A partir de uma pasta de resultados com o stem da guitarra:
+    rhythm.bat "<música>_stems" --chords cifra.txt --strum auto
+    rhythm.bat "<música>_stems" --chords "G Cadd9 A C D" --strum "B..C..B..C..B.C."
+  --chords: a cifra (só as linhas de acordes contam) ou a lista de acordes; quando muda cada
+  acorde é encontrado no stem da guitarra. --strum: um compasso em semicolcheias, B/D baixo,
+  C/U cima, x abafado, . nada (8 caracteres = colcheias); auto = lido do stem.
+  Resultado: guitar_rhythm.gp5 (acordes em posições normais, setas de palhetada, nome e
+  diagrama do acorde quando muda), para corrigir no Guitar Pro.
+
 MEDIR CONTRA CHARTS DE OUTROS CHARTERS (dataset.bat)
 • Desempacote os charts (CDLC de bons charters, músicas oficiais) com a ferramenta habitual:
   uma pasta por música com o XML do baixo (arr_bass_RS2.xml, *_bass.xml…) e o áudio (.ogg/.wav).

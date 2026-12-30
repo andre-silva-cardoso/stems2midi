@@ -987,6 +987,33 @@ notes lined up with the guitar stem (68 % on an attack — that stem also holds
 the acoustic rhythm guitar). The guitar stem mixes rhythm and lead, and
 htdemucs_6s's is weak: use roformer.
 
+## Rhythm guitar draft (`rhythm.py`, experimental)
+
+A strummed rhythm part as a first Guitar Pro draft, from a result folder that
+has the guitar stem:
+
+```bat
+rhythm.bat "<song>_stems" --chords cifra.txt --strum auto
+rhythm.bat "<song>_stems" --chords "G Cadd9 A C D" --strum "D..U..D..U..D.U."
+```
+
+* `--chords`: a chord sheet (only its chord lines are read — chords above the
+  lyrics, `|` and dots allowed) or a list of chord names. They give the
+  *vocabulary*; when each chord is played is found in the guitar stem (every
+  half bar against the chords' notes, Viterbi-smoothed so a change has to
+  hold).
+* `--strum`: one bar on the 1/16 grid, `D` down, `U` up, `x` muted, `.`
+  nothing (8 characters = 1/8 grid; `B`/`C` for baixo/cima work too). `auto`
+  reads it from the stem: the 1/16 slots where the guitar strums most often,
+  down on even slots and up on odd ones (the hand's motion).
+
+`guitar_rhythm.gp5`: the song's bars as in the XML / EOF, each strum a full
+chord in a standard open / barre shape with a stroke arrow, the chord name
+(and diagram) where it changes. Circo de Feras (acoustic): G, Cadd9, A, C, D
+found in the verse / chorus order of the chord sheets; the strumming read as
+`D..U..D..U..DU.U`. Next: chord changes from the lyrics (the chord over a
+syllable), a Rocksmith Rhythm arrangement.
+
 ## The transcription in Guitar Pro (`gpexport.py`)
 
 Every transcription also writes **`bass.gp5`** — the whole song on the XML's
