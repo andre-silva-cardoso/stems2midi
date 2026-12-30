@@ -300,6 +300,20 @@ arrangement against its named tunings, so the unused string4/string5 now carry
 string3's offset (E♭ standard = −1 ×6). With 0 there, an E♭ bass showed as
 *Custom tuning* (fixed in 1.8.1; run the folder again for the XML).
 
+**Fast repeats of one note** (1.9.5): palm-muted 8ths or picked 16ths on one
+note barely dip in the low end, so they came out as one long note (The Final
+Countdown: 446 of 1264 tab notes missing, Drive 137 of 615). Two changes,
+measured on seven reference charts (The Final Countdown GP, the official Drive,
+In the End and Nestor charts, three hand charts) with BS-RoFormer stems:
+
+* the onset threshold goes from 0.3 to 0.2 of the local maximum;
+* a weaker onset (0.15) inside a note splits it when it sits on the 1/16 grid
+  and the stem shows the pick / finger click (1.5–6 kHz rise ≥ 10 dB) together
+  with a low-band rise (≥ 3 dB).
+
+Note F1: The Final Countdown 0.75 → 0.85, À minha maneira +0.06, Nestor +0.05,
+In the End +0.05, Drive +0.03, Engate −0.01, Circo −0.02 (mean +0.04).
+
 **Notes a semitone off / off the rhythm** (1.8.12), measured against a Guitar
 Pro tab of *The Final Countdown* (1264 notes):
 

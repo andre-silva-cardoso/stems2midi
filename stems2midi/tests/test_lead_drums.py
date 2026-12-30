@@ -353,3 +353,25 @@ def test_offbeat_flicks_merge_into_the_note_before():
              N(2.48, 3.15, 31), N(3.15, 3.21, 32), N(3.21, 3.70, 31)]   # 3.15: off-grid flick
     out, gone = s2m.drop_offbeat_flicks(notes, beats, 96.77)
     assert gone == [3.15] and len(out) == 5 and out[3].end == 3.21
+
+
+def test_soft_repeats_split_on_a_pluck_click():
+    import stems2midi as s2m
+    sr = 22050
+    beats = [i * 0.5 for i in range(16)]                 # 120 BPM, 8ths every 0.25 s
+    t = np.arange(int(sr * 4.0)) / sr
+    y = 0.4 * np.sin(2 * np.pi * 55 * t)                 # one A1 ringing …
+    rng = np.random.default_rng(0)
+    for k in range(1, 8):                                # … re-plucked every 8th: a click + a small swell
+        a = int(k * 0.5 * sr)
+        n = int(0.012 * sr)
+        y[a:a + n] += 0.3 * rng.standard_normal(n) * np.hanning(n)
+        y[a:a + int(0.08 * sr)] *= 1.6
+    y = y.astype(np.float32)
+    note = s2m.Note(0.0, 3.9, 33)
+    soft = [k * 0.5 for k in range(1, 8)]
+    out, added = s2m.split_soft_repeats([note], y, sr, beats, soft)
+    assert added >= 5 and all(n.pitch == 33 for n in out)
+    quiet = (0.4 * np.sin(2 * np.pi * 55 * t)).astype(np.float32)    # no clicks: stays one note
+    out, added = s2m.split_soft_repeats([note], quiet, sr, beats, soft)
+    assert added == 0

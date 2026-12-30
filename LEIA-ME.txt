@@ -76,6 +76,9 @@ USAR
     --tuning 4            (sempre 4 cordas E)        --tuning 5   (5 cordas B E A D G)
     --tuning drop-d
     --tuning "C#1 F#1 B1 E2"                         --tuning=-1,-1,-1,-1
+• Notas repetidas rápidas (colcheias abafadas, semicolcheias com palheta) já não ficam juntas
+  numa nota longa: limiar de ataques mais baixo e o "clique" do dedo / palheta no stem confirma
+  cada repetição (Final Countdown: F1 0,75 → 0,85; média de 7 referências +0,04).
 • Cordas soltas em passagens rápidas a mudar de corda (Lá solto ↔ Sol na corda Mi): a
   tablatura usa a corda acima na casa 5 (Mi 5 em vez de Lá 0), a mão fica numa corda só.
 • Notas a meio-tom / fora do ritmo: uma nota curta sem ataque próprio, meio-tom ao lado da nota

@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "1.9.4"
+__version__ = "1.9.5"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -89,7 +89,8 @@ PITCH_RANGES = {
 PYIN_FRAME = 1024
 PYIN_MAX_TRANSITION = 35.92   # librosa default; higher values hurt on mixes
 ONSET_NFFT = 512
-ONSET_REL = 0.3      # onset peak threshold, fraction of the local maximum (benchmark-tuned)
+ONSET_REL = 0.2      # onset peak threshold, fraction of the local maximum (benchmark-tuned; 0.3 until 1.9.4)
+SOFT_ONSET_REL = 0.15  # weaker onsets: re-plucks of a ringing note, kept only with a pluck click (split_soft_repeats)
 PYIN_BLOCK_S = 30.0  # progress granularity
 
 AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".wma", ".aiff", ".aif", ".opus", ".webm", ".mp4"}
@@ -1144,6 +1145,9 @@ def transcribe_pyin(y: np.ndarray, sr: int, fmin: str = "B0", fmax: str = "G4",
         rms_s = np.pad(rms_s, (0, n - rms_s.size))
     rise_curve = librosa.amplitude_to_db(rms_s + 1e-10, ref=np.max)
     onsets = pick_onsets(onset_env, rms_db, hop_s, rel=ONSET_REL, gate_db=gate_db, rise_curve=rise_curve)
+    global _SOFT_ONSETS
+    _SOFT_ONSETS = [o * hop_s for o in pick_onsets(onset_env, rms_db, hop_s, rel=SOFT_ONSET_REL, gate_db=gate_db,
+                                                    rise_curve=rise_curve)]
 
     with np.errstate(divide="ignore", invalid="ignore"):
         midi_f = 69 + 12 * np.log2(f0 / 440.0)
@@ -1199,6 +1203,80 @@ def drop_offbeat_flicks(notes: list[Note], beats=None, bpm: float = 0.0) -> tupl
             continue
         out.append(n)
     return out, gone
+
+
+_SOFT_ONSETS: list[float] = []   # the last transcribe_pyin's weaker onsets (s)
+SOFT_CLICK_DB = 10.0     # a re-pluck: the 1.5–6 kHz band (pick / finger click) rises this much …
+SOFT_LOW_DB = 3.0        # … and the bass's 30–400 Hz band this much
+SOFT_GRID_S = 0.05       # … within this of the 1/16 grid
+SOFT_MIN_S = 0.09        # pieces at least this long
+
+
+def _band_rise(y: np.ndarray, sr: int, lo: float, hi: float, hop: int = 128, win_s: float = 0.05):
+    """dB rise of a band's level: max over the next ``win_s`` − min over the last (per frame)."""
+    import librosa
+    from scipy.signal import butter, sosfiltfilt
+    from scipy.ndimage import maximum_filter1d, minimum_filter1d
+    sos = butter(4, [lo, min(hi, sr / 2 * 0.95)], btype="band", fs=sr, output="sos")
+    e = librosa.feature.rms(y=sosfiltfilt(sos, y), frame_length=256, hop_length=hop)[0]
+    db = 20 * np.log10(e + 1e-9)
+    k = max(1, int(win_s * sr / hop))
+    return (maximum_filter1d(db, size=k + 1, origin=-(k // 2)) - minimum_filter1d(db, size=k + 1, origin=k // 2),
+            hop / sr)
+
+
+def split_soft_repeats(notes: list[Note], y: np.ndarray, sr: int, beats=None,
+                       soft: Sequence[float] | None = None) -> tuple[list[Note], int]:
+    """Fast repeats of one note that the onset threshold misses (palm-muted 8ths, picked 16ths: the
+    low end hardly dips between them). A weaker onset inside a note splits it when it sits on the
+    1/16 grid and the stem shows a pick / finger click (1.5–6 kHz rise ≥ 10 dB) with a low-band rise
+    (≥ 3 dB). With ONSET_REL 0.3 → 0.2, vs. seven reference charts on BS-RoFormer stems (note F1):
+    The Final Countdown +0.09, À minha maneira +0.06, Nestor +0.05, In the End +0.05, Drive +0.03,
+    Engate −0.01, Circo −0.02 (mean +0.04). Returns (notes, splits)."""
+    import librosa
+    soft = list(_SOFT_ONSETS if soft is None else soft)
+    b = np.asarray(beats if beats is not None else [], float)
+    if not soft or len(b) < 4 or not notes:
+        return notes, 0
+    y = np.asarray(y, np.float32)
+    if y.ndim > 1:
+        y = y.mean(axis=0)
+    if sr != 22050:
+        y = librosa.resample(y, orig_sr=sr, target_sr=22050)
+        sr = 22050
+    click, hs = _band_rise(y, sr, 1500.0, 6000.0)
+    low, _ = _band_rise(y, sr, 30.0, 400.0)
+    step = float(np.median(np.diff(b)))
+    pre = np.arange(b[0] - step, notes[0].start - step, -step)[::-1]
+    post = np.arange(b[-1] + step, max(n.end for n in notes) + step, step)
+    bb = np.concatenate([pre, b, post])
+    grid = np.sort(np.concatenate([bb] + [bb[:-1] + k * np.diff(bb) for k in (0.25, 0.5, 0.75)]))
+    soft = sorted(soft)
+    import bisect
+    out: list[Note] = []
+    added = 0
+    for n in sorted(notes, key=lambda x: x.start):
+        cuts: list[float] = []
+        i = bisect.bisect_left(soft, n.start + SOFT_MIN_S)
+        while i < len(soft) and soft[i] <= n.end - 0.6 * SOFT_MIN_S:
+            t = soft[i]
+            i += 1
+            if float(np.min(np.abs(grid - t))) > SOFT_GRID_S:
+                continue
+            a, z = max(0, int((t - 0.03) / hs)), int((t + 0.03) / hs) + 1
+            if a >= len(click) or click[a:z].max() < SOFT_CLICK_DB or low[a:z].max() < SOFT_LOW_DB:
+                continue
+            if t - (cuts[-1] if cuts else n.start) >= SOFT_MIN_S:
+                cuts.append(t)
+        if not cuts:
+            out.append(n)
+            continue
+        edges = [n.start] + cuts + [n.end]
+        for k in range(len(edges) - 1):
+            out.append(replace(n, start=round(edges[k], 4), end=round(edges[k + 1], 4),
+                               legato=n.legato if k == 0 else False))
+        added += len(cuts)
+    return out, added
 
 
 DROP_BLIPS = True
@@ -2505,6 +2583,11 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
 
             def no_doubles(ns, _stem=stem):
                 ns, k = merge_double_attacks(ns, beats, bpm, stems_audio[_stem], sr)
+                if _stem == "bass":
+                    ns, ks = split_soft_repeats(ns, stems_audio[_stem], sr, beats)
+                    if ks:
+                        res.warnings.append(f"[{_stem}] {ks} fast repeat(s) of a ringing note found by their "
+                                            "pick / finger click (the low end hardly dips between them).")
                 if k:
                     res.warnings.append(f"[{_stem}] {k} repeated note(s) without an attack of their own (noise "
                                         "just before the attack, or one sound cut in two) merged into the "
