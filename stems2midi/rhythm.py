@@ -226,8 +226,9 @@ def suggest_strum(y: np.ndarray, sr: int, beats, downbeats, share: float = 0.5) 
 
 
 def build(beat_map, chords: list[tuple[float, str]], strum: list[str], meta: dict | None = None,
-          tuning=None, meter: int = 4):
-    """A PyGuitarPro Song: one rhythm-guitar track on the XML bars."""
+          tuning=None, meter: int = 4, quiet=None):
+    """A PyGuitarPro Song: one rhythm-guitar track on the XML bars. ``quiet(t)``: True where the
+    guitar doesn't play (a rest there instead of a strum)."""
     import guitarpro as gp
     import gpexport as gx
     tuning = tuning or STD
@@ -275,7 +276,7 @@ def build(beat_map, chords: list[tuple[float, str]], strum: list[str], meta: dic
                 value, dotted = gx.SIXTEENTHS[v]
                 beat = gp.Beat(voice, duration=gp.Duration(value=value, isDotted=dotted),
                                start=start + (s16 + sum(gx._split(l16)[:v_i])) * gx.TICKS // 4)
-                if kind is None or name is None or v_i > 0:
+                if kind is None or name is None or v_i > 0 or (quiet is not None and quiet(t)):
                     beat.status = gp.BeatStatus.rest
                 else:
                     beat.status = gp.BeatStatus.normal
@@ -332,8 +333,18 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
     if shift is None:
         shift = s2m._sibling("marks").folder_shift(folder, 0.0)
     beat_map = s2m._sibling("rsexport").beat_map_for(pl, shift=shift)
+    import librosa
+    hop = 512
+    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=hop)[0]
+    db = librosa.amplitude_to_db(rms + 1e-10, ref=float(rms.max()) + 1e-10)
+    fs = hop / sr
+
+    def quiet(t_xml):                   # XML time → stem time; silent over the next 1/4 s, or past the end
+        t = t_xml - shift
+        a, z = int(max(0.0, t - 0.03) / fs), int((t + 0.25) / fs) + 1
+        return t < 0 or a >= len(db) or float(db[a:z].max()) < -40.0
     song = build(beat_map, [(t + shift, c) for t, c in timeline], strum,
-                 {"title": pl.get("title", ""), "artist": pl.get("artist", "")})
+                 {"title": pl.get("title", ""), "artist": pl.get("artist", "")}, quiet=quiet)
     out = out or folder / "guitar_rhythm.gp5"
     gp.write(song, str(out))
     return {"file": str(out), "chords": names, "changes": len(timeline), "strum": "".join(strum),

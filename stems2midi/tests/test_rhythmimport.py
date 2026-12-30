@@ -107,3 +107,21 @@ def test_gp_option_assigns_the_tracks(tmp_path, capsys):
     assert rc != 0
     out = capsys.readouterr().out
     assert "rhythm = track 1 'Rhythm guitar'" in out and "lead =" not in out
+
+
+def test_fit_timeline_empty_count_and_ending():
+    x = ET.fromstring("""<song><songLength>20.000</songLength>
+      <ebeats>""" + "".join(f'<ebeat time="{i * 0.5:.3f}" measure="{i // 4 + 1 if i % 4 == 0 else -1}"/>'
+                            for i in range(41)) + """</ebeats>
+      <phraseIterations><phraseIteration time="0.000" phraseId="0"/><phraseIteration time="4.000" phraseId="1"/>
+        <phraseIteration time="12.000" phraseId="2"/></phraseIterations>
+      <sections><section name="riff" number="1" startTime="4.000"/><section name="noguitar" number="1" startTime="12.000"/></sections>
+      <levels><level difficulty="0"><notes count="0"/><chords count="4">
+        <chord time="2.600" chordId="0"/><chord time="6.000" chordId="0"/><chord time="13.000" chordId="0"/>
+        <chord time="19.990" chordId="0"/></chords></level></levels></song>""")
+    fit = ri.fit_timeline(x)
+    pis = [float(p.get("time")) for p in x.iter("phraseIteration")]
+    secs = {s.get("name"): float(s.get("startTime")) for s in x.iter("section")}
+    assert pis[1] == pytest.approx(2.0) and secs["riff"] == pytest.approx(2.0)       # the bar of the first strum
+    assert secs["noguitar"] > 13.0 and pis[2] == secs["noguitar"]                    # after the last strum
+    assert [float(c.get("time")) for c in x.iter("chord")] == [2.6, 6.0, 13.0] and fit["dropped"] == 1

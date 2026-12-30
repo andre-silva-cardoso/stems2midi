@@ -238,6 +238,101 @@ def chord_props(root: ET.Element) -> dict:
     }
 
 
+def _playable(lv: ET.Element) -> list[ET.Element]:
+    return list(lv.findall("chords/chord")) + list(lv.findall("notes/note"))
+
+
+def _drop(lv: ET.Element, el: ET.Element) -> None:
+    for parent in (lv.find("chords"), lv.find("notes")):
+        if parent is not None and el in list(parent):
+            parent.remove(el)
+            parent.set("count", str(len(parent)))
+            return
+
+
+def drop_silent(root: ET.Element, y: np.ndarray, sr: int, move: float, gate_db: float = -40.0) -> int:
+    """Strums / notes where the guitar stem is silent (the tab goes on past the recording, or a bar
+    the guitar rests in) or after the end of the audio. ``move``: XML time − stem time."""
+    import librosa
+    hop = 512
+    rms = librosa.feature.rms(y=np.asarray(y, np.float32), frame_length=2048, hop_length=hop)[0]
+    db = librosa.amplitude_to_db(rms + 1e-10, ref=float(rms.max()) + 1e-10)
+    fs = hop / sr
+    dur = len(y) / sr
+    lv = _level(root)
+    gone = 0
+    for el in _playable(lv):
+        t = float(el.get("time")) - move
+        a, z = max(0, int((t - 0.03) / fs)), int((t + 0.25) / fs) + 1
+        if t >= dur - 0.05 or t < 0 or z <= a or a >= len(db) or float(db[a:z].max()) < gate_db:
+            _drop(lv, el)
+            gone += 1
+    return gone
+
+
+def fit_timeline(root: ET.Element) -> dict:
+    """The phrases / sections borrowed from the bass around this arrangement's notes: the first phrase
+    (COUNT) must be empty — the next one starts at the bar of the first strum — and the closing
+    "noguitar" section / END phrase come after the last one (else what is left after them goes).
+    Notes after the song's end go."""
+    lv = _level(root)
+    out = {"moved_start": None, "moved_end": None, "dropped": 0}
+    ev = sorted(_playable(lv), key=lambda e: float(e.get("time")))
+    if not ev:
+        return out
+    try:
+        song_end = float(root.findtext("songLength") or 0) or None
+    except ValueError:
+        song_end = None
+    downs = [float(e.get("time")) for e in root.iter("ebeat") if int(e.get("measure", -1)) >= 0]
+    beats = [float(e.get("time")) for e in root.iter("ebeat")]
+    pis = root.findall("phraseIterations/phraseIteration")
+    secs = root.findall("sections/section")
+
+    def move(old: float, new: float):
+        for el, k in [(x, "time") for x in pis] + [(x, "startTime") for x in secs]:
+            if abs(float(el.get(k)) - old) < 0.002:
+                el.set(k, f"{new:.3f}")
+    if len(pis) >= 2:
+        t0, t1 = float(pis[0].get("time")), float(pis[1].get("time"))
+        first = float(ev[0].get("time"))
+        if first < t1 - 0.001:
+            cand = [d for d in downs if t0 + 0.05 < d <= first + 0.001] or \
+                   [b for b in beats if t0 + 0.05 < b <= first + 0.001]
+            if cand:
+                move(t1, cand[-1])
+                out["moved_start"] = round(cand[-1], 3)
+            for e in ev:                                  # what still sits in COUNT goes
+                if float(e.get("time")) < (cand[-1] if cand else t1) - 0.001:
+                    _drop(lv, e)
+                    out["dropped"] += 1
+    ev = sorted(_playable(lv), key=lambda e: float(e.get("time")))
+    if song_end:
+        for e in ev:
+            if float(e.get("time")) >= song_end - 0.05:
+                _drop(lv, e)
+                out["dropped"] += 1
+        ev = sorted(_playable(lv), key=lambda e: float(e.get("time")))
+    ng = [x for x in secs if (x.get("name") or "").lower() == "noguitar"]
+    if ng and ev:
+        tn = float(ng[-1].get("startTime"))
+        last = ev[-1]
+        sus = max([float(x.get("sustain") or 0) for x in last.findall("chordNote")]
+                  + [float(last.get("sustain") or 0)])
+        te = float(last.get("time")) + max(sus, 0.1)
+        if te > tn - 0.001:
+            later = [d for d in beats if d >= te + 0.05 and (song_end is None or d < song_end - 0.3)]
+            if later:
+                move(tn, later[0])
+                out["moved_end"] = round(later[0], 3)
+            else:
+                for e in ev:
+                    if float(e.get("time")) >= tn - 0.001:
+                        _drop(lv, e)
+                        out["dropped"] += 1
+    return out
+
+
 def strum_sustains(root: ET.Element, ring: float = 0.6) -> None:
     """Strummed chords: no sustain tail when the next strum comes within ``ring`` s (the hand shape
     shows the chord), the same chord again → highDensity (Rocksmith draws it smaller)."""
@@ -393,14 +488,22 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
         ap = ET.Element("arrangementProperties", **chord_props(root))
         after = root.find("albumYear") if root.find("albumYear") is not None else root.find("albumName")
         root.insert(list(root).index(after) + 1, ap)
-    strum_sustains(root)
-    shapes = hand_shapes(root)
+    silent = drop_silent(root, y, sr, shift - rx.ADVANCE_S)
     borrowed = bool(timeline_from) and borrow_timeline(root, timeline_from)
     eb = [float(e.get("time")) for e in root.iter("ebeat")]
-    _set_text(root, "offset", f"{-(eb[0] if eb else 0.0):.3f}", "arrangement")          # as rsexport does
-    _set_text(root, "songLength", f"{max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
+    _set_text(root, "offset", f"{-(eb[0] if eb else 0.0) + 0.0:.3f}", "arrangement")          # as rsexport does
+    ref_len = None
+    if borrowed:
+        try:
+            ref_len = float(ET.parse(str(timeline_from)).getroot().findtext("songLength") or 0) or None
+        except (OSError, ET.ParseError, ValueError):
+            ref_len = None
+    _set_text(root, "songLength", f"{ref_len or max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
+    fit = fit_timeline(root)
+    strum_sustains(root)
+    shapes = hand_shapes(root)
     lv = _level(root)
-    report = {"hand_shapes": shapes, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
+    report = {"hand_shapes": shapes, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
               "chords": len(lv.findall("chords/chord")), "notes": len(lv.findall("notes/note")),
               "shapes": [t.get("chordName") or "?" for t in root.findall("chordTemplates/chordTemplate")],
               "muted": sum(1 for c in lv.findall("chords/chord")
@@ -424,6 +527,15 @@ def report_line(r: dict) -> str:
          f"{(r.get('share_on_attack') or 0):.0%} on an attack of the guitar stem, offset {r.get('offset') or 0:+.2f} s")
     if r.get("timeline"):
         s += f"; bars and parts as in {r['timeline']}"
+    if r.get("silent"):
+        s += f"; {r['silent']} strum(s) where the guitar stem is silent left out"
+    fit = r.get("fit") or {}
+    if fit.get("moved_start") is not None:
+        s += f"; the first part starts at {fit['moved_start']:.2f} s (the COUNT phrase must be empty)"
+    if fit.get("moved_end") is not None:
+        s += f"; the ending (noguitar) moved to {fit['moved_end']:.2f} s, after the last strum"
+    if fit.get("dropped"):
+        s += f"; {fit['dropped']} strum(s) before the first part / after the end left out"
     if r.get("tempo_note"):
         s += f"; {r['tempo_note']}"
     if r.get("unmatched"):

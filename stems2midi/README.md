@@ -1024,6 +1024,12 @@ up), muted strums (dead notes → fret-hand mutes), slides, palm mutes… Then:
   `highDensity`;
 * the bars, sections and phrases are the bass XML's (`bass_RS2.xml` in the
   folder), so all arrangements share one grid and the same parts;
+* DLC Builder's checks: strums where the guitar stem is silent (the tab
+  going on past the recording) or after the song's end are left out; the first
+  phrase (COUNT) is kept empty — the next part starts at the bar of the first
+  strum — and the closing `noguitar` section / END phrase move after the last
+  strum ("The first phrase contains notes", "Note inside a noguitar section",
+  "Note after song end");
 * the DLC Builder project and the `.feedpak` get the Rhythm arrangement.
 
 ```bat
@@ -1061,7 +1067,8 @@ rhythm.bat "<song>_stems" --chords "G Cadd9 A C D" --strum "D..U..D..U..D.U."
   reads it from the stem: the 1/16 slots where the guitar strums most often,
   down on even slots and up on odd ones (the hand's motion).
 
-`guitar_rhythm.gp5`: the song's bars as in the XML / EOF, each strum a full
+`guitar_rhythm.gp5`: the song's bars as in the XML / EOF (rests where the
+guitar stem is silent), each strum a full
 chord in a standard open / barre shape with a stroke arrow, the chord name
 (and diagram) where it changes. Circo de Feras (acoustic): G, Cadd9, A, C, D
 found in the verse / chorus order of the chord sheets; the strumming read as
