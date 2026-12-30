@@ -108,6 +108,20 @@ USAR
   (DLC Builder: afinação A440 → p. ex. 451 Hz) e no feedpak; o afinador pede o baixo assim. A
   tablatura já estava certa. Pastas de versões anteriores: corra a pasta outra vez.
 
+ARRANJO RHYTHM (ACORDES) A PARTIR DE UM GUITAR PRO
+• O arranjo Lead tem uma nota de cada vez; para guitarra ritmo (acordes):
+    stems2midi.bat "<música>_stems" --rhythm-notes-from musica.gp5 [--rhythm-track 2]
+  Escreve rhythm_RS2.xml (arranjo Rhythm): acordes com nome (diagramas do GP), palhetada
+  para cima/baixo (setas do GP), rasgueados abafados (notas X), posições da mão; alinhado
+  com o stem da guitarra, com os compassos e partes do bass_RS2.xml. Entra no projeto do
+  DLC Builder e no .feedpak.
+• Tudo de UM ficheiro GP (baixo, lead e ritmo, cada um na sua pista):
+    stems2midi.bat musica.mp3 --gp musica.gp5
+  As pistas são escolhidas pelo nome (bass / lead, solo / rhythm, acoustic, ritmo…) ou pelo
+  conteúdo (a guitarra com acordes = ritmo); --track, --lead-track e --rhythm-track escolhem
+  pelo número ou nome. Numa pasta de resultados o lead é noutra execução (--lead-notes-from).
+• No ecrã do FeedBack: "Rhythm guitar tab (chords)".
+
 GUITARRA RITMO EM GUITAR PRO (rhythm.bat, experimental)
 • A partir de uma pasta de resultados com o stem da guitarra:
     rhythm.bat "<música>_stems" --chords cifra.txt --strum auto

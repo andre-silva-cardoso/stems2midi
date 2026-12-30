@@ -152,6 +152,10 @@
                  title="Guitar Pro tab of the lead guitar (optional): strings, frets and tuning are kept; chords keep their top note (the Lead XML has single notes).">
           <input id="s2m-lead-track" class="s2m-input" type="text" spellcheck="false" placeholder="Guitar Pro track (number or name; empty = a lead/solo track, else the first guitar)">
         </div>
+        <label class="s2m-small s2m-dim" for="s2m-rhythm-file" title="A Rhythm arrangement (rhythm_RS2.xml): the chords of the rhythm guitar track of a Guitar Pro tab (names, strum up/down, muted strums), lined up with the guitar stem. Needs a model with a guitar stem.">Rhythm guitar tab (chords, optional)</label>
+        <input id="s2m-rhythm-file" class="s2m-input" type="file" accept=".gp3,.gp4,.gp5,.gpx,.gp"
+               title="Guitar Pro tab with the rhythm guitar. The same file as the bass / lead tab is fine: each takes its own track.">
+        <input id="s2m-rhythm-track" class="s2m-input" type="text" spellcheck="false" placeholder="rhythm track (number or name; empty = named rhythm / acoustic, or the one with chords)">
       </div>
       <div>
         <label class="s2m-label" for="s2m-charter">Charter name (DLC Builder project)</label>

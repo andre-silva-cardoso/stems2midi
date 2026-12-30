@@ -1007,6 +1007,38 @@ notes lined up with the guitar stem (68 % on an attack — that stem also holds
 the acoustic rhythm guitar). The guitar stem mixes rhythm and lead, and
 htdemucs_6s's is weak: use roformer.
 
+## Rhythm arrangement from a Guitar Pro tab (`--rhythm-notes-from`, `--gp`)
+
+The Lead arrangement is one note at a time; a strummed guitar needs chords.
+`--rhythm-notes-from tab.gp5` writes `rhythm_RS2.xml` (arrangement *Rhythm*)
+from the tab's rhythm guitar track, as FeedBack's own Guitar Pro → Rocksmith
+writer reads it: chord shapes with their names (the tab's chord diagrams),
+chords and single notes, strum direction (the tab's stroke arrows: up stays
+up), muted strums (dead notes → fret-hand mutes), slides, palm mutes… Then:
+
+* the tab's strums are lined up with the attacks of the **guitar stem** like
+  `--notes-from` does for the bass (tempo ratio + offset, or note by note when
+  the band drifts), and every time in the XML follows that map;
+* hand shapes over each run of the same chord, an anchor where the hand moves,
+  no sustain tail on strums closer than 0.6 s, repeats of the same chord
+  `highDensity`;
+* the bars, sections and phrases are the bass XML's (`bass_RS2.xml` in the
+  folder), so all arrangements share one grid and the same parts;
+* the DLC Builder project and the `.feedpak` get the Rhythm arrangement.
+
+```bat
+stems2midi.bat "<song>_stems" --rhythm-notes-from song.gp5 [--rhythm-track 2]
+stems2midi.bat song.mp3 --gp song.gp5          :: bass + lead + rhythm from ONE tab
+```
+
+`--gp`: one tab for everything it has — the bass track (= `--notes-from`), the
+rhythm guitar (named rhythm / acoustic / chords…, else the guitar track whose
+strums are ≥ 30 % chords) and the lead (named lead / solo, else another guitar
+track); `--track`, `--rhythm-track`, `--lead-track` choose them by number or
+name. All tracks share the tab's bars, so one file is the simplest way to keep
+the arrangements together. On a result folder the lead needs its own run
+(`--lead-notes-from`). In FeedBack's screen: *Rhythm guitar tab (chords)*.
+
 ## Rhythm guitar draft (`rhythm.py`, experimental)
 
 A strummed rhythm part as a first Guitar Pro draft, from a result folder that

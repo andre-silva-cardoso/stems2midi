@@ -238,6 +238,9 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     rhythm = folder / "bass5_rhythm_RS2.xml"
     if rhythm.is_file():
         arrs.append(instrumental(rhythm.name, read_arrangement(rhythm), "rhythm"))
+    grhythm = folder / "rhythm_RS2.xml"          # rhythm guitar (chords, rhythmimport.py)
+    if grhythm.is_file():
+        arrs.append(instrumental(grhythm.name, read_arrangement(grhythm), "rhythm"))
     lead = folder / "lead_RS2.xml"
     if lead.is_file():
         arrs.append(instrumental(lead.name, read_arrangement(lead), "lead"))

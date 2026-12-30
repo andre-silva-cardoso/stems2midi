@@ -115,6 +115,7 @@ def parse_options(form: dict) -> dict:
         "lead": str(form.get("lead", "")).lower() in ("1", "true", "on", "yes"),
         "lead_notes_use": "all" if str(form.get("lead_notes_use", "")).strip().lower() == "all" else "sections",
         "lead_track": clean_text(form.get("lead_track"), 60),
+        "rhythm_track": clean_text(form.get("rhythm_track"), 60),
         "charter": _charter(form.get("charter")),
         "tone": re.sub(r"[^\w .()'&-]+", "", clean_text(form.get("tone"), 120)).strip(),
     }
@@ -284,6 +285,10 @@ def build_command(python: str, input_path: Path, out_dir: Path, opts: dict) -> l
                        + opts["lead_notes_from"])
             if opts.get("lead_track"):
                 cmd.append(f"--lead-track={opts['lead_track']}")
+    if opts.get("rhythm_notes_from"):
+        cmd.append(f"--rhythm-notes-from={opts['rhythm_notes_from']}")
+        if opts.get("rhythm_track"):
+            cmd.append(f"--rhythm-track={opts['rhythm_track']}")
     if opts.get("charter"):
         cmd.append(f"--charter={opts['charter']}")
     if opts.get("tone"):
@@ -786,6 +791,20 @@ def setup(app, context):
             lpath_.write_bytes(ldata)
             opts["lead_notes_from"] = str(lpath_)
             opts["lead_notes_from_name"] = clean_text(Path(lnf.filename).name)
+        rnf = form.get("rhythm_notes_file")
+        if rnf is not None and hasattr(rnf, "read") and getattr(rnf, "filename", ""):
+            r_ext = Path(rnf.filename).suffix.lower()
+            if r_ext not in (".gp3", ".gp4", ".gp5", ".gpx", ".gp"):
+                shutil.rmtree(jdir, ignore_errors=True)
+                return JSONResponse({"error": "Rhythm tab: use a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp)"}, 400)
+            rdata = await rnf.read(MAX_NOTES_FILE + 1)
+            if len(rdata) > MAX_NOTES_FILE:
+                shutil.rmtree(jdir, ignore_errors=True)
+                return JSONResponse({"error": "Rhythm tab too large"}, 413)
+            rpath_ = jdir / ("rhythm_notes_from" + r_ext)
+            rpath_.write_bytes(rdata)
+            opts["rhythm_notes_from"] = str(rpath_)
+            opts["rhythm_notes_from_name"] = clean_text(Path(rnf.filename).name)
         if opts.get("lyrics"):
             lpath = jdir / LYRICS_FILE
             lpath.write_text(opts["lyrics"], encoding="utf-8")

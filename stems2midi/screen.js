@@ -252,6 +252,11 @@ async function submit() {
         fd.append('lead_notes_use', $('#s2m-lead-use').value);
         fd.append('lead_track', $('#s2m-lead-track').value.trim());
     }
+    const rf = $('#s2m-rhythm-file').files[0];
+    if (rf) {
+        fd.append('rhythm_notes_file', rf, rf.name);
+        fd.append('rhythm_track', $('#s2m-rhythm-track').value.trim());
+    }
     fd.append('charter', $('#s2m-charter').value.trim());
     fd.append('tone', $('#s2m-tone').value.trim());
     fd.append('language', $('#s2m-language').value);
@@ -267,6 +272,7 @@ async function submit() {
         $('#s2m-lyrics').value = '';          // lyrics and notes belong to that song
         $('#s2m-notes-file').value = '';
         $('#s2m-lead-file').value = '';
+        $('#s2m-rhythm-file').value = '';
         $('#s2m-only').value = '';
         await loadJobs();
     } catch (e) {

@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.0.1"
+__version__ = "2.0.2"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -170,6 +170,8 @@ class Options:
     lead_notes_from: str | None = None      # Guitar Pro / MIDI / MusicXML of the lead guitar (whole song)
     lead_sections_from: str | None = None   # Guitar Pro with one example of each part of the lead guitar
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
+    rhythm_notes_from: str | None = None    # Guitar Pro tab with the rhythm guitar (chords) → rhythm_RS2.xml
+    rhythm_track: str | None = None         # its track (default: named rhythm / acoustic, or the one with chords)
     drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
     picked: bool = False                    # played with a pick (Rocksmith bassPick)
     fewer_open: bool = False                # fretting: fretted notes over open strings (charter style)
@@ -3029,6 +3031,16 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     if weak_hint:                      # no notes to look at: the stem check alone
         _add_hints(res, [weak_hint], out, opts, input_path)
 
+    if opts.rhythm_notes_from:          # the rhythm guitar's chords from a tab, on the guitar stem
+        report(0.997, "rhythm", "Lining up the rhythm guitar's chords…")
+        try:
+            rim = _sibling("rhythmimport")
+            rpath, rrep = rim.write_folder(out, opts.rhythm_notes_from, opts.rhythm_track, opts.rs_shift, opts.meta)
+            res.rsxml["rhythm"] = rpath.name
+            res.warnings.append(rim.report_line(rrep))
+        except Exception as e:  # noqa: BLE001 — never fail the job over the extra arrangement
+            res.warnings.append(f"Rhythm XML not written: {e}")
+
     if opts.dlc_project and (res.rsxml or res.lyrics):
         report(0.998, "project", "Writing the DLC Builder project…")
         mix = np.sum(list(stems_audio.values()), axis=0) if not opts.skip_separation and stems_audio else None
@@ -3225,6 +3237,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--rhythm-notes-from", metavar="FILE.gp5",
+                   help="a Rhythm arrangement (rhythm_RS2.xml: chords with their names, strum direction, muted "
+                        "strums) from the rhythm guitar track of a Guitar Pro tab, lined up with the guitar stem; "
+                        "works on a result folder too")
+    p.add_argument("--rhythm-track", metavar="N|NAME",
+                   help="Guitar Pro track for --rhythm-notes-from (number from 1, or part of its name; default: "
+                        "a track named rhythm / acoustic / chords, else the guitar track that is mostly chords)")
+    p.add_argument("--gp", metavar="FILE.gp5",
+                   help="ONE Guitar Pro tab for everything it has: the bass track (= --notes-from), the lead "
+                        "guitar (= --lead-notes-from) and the rhythm guitar (= --rhythm-notes-from); tracks by "
+                        "name or content, or --track / --lead-track / --rhythm-track")
     p.add_argument("--cents-min", type=float, default=TUNING_MIN_CENTS, metavar="CENTS",
                    help="write the recording's distance from A440 as the arrangement's centOffset from this many "
                         "cents (default 15: A444 / A436 and beyond; 0 = always, 51 = never; ini: cents_min)")
@@ -3364,6 +3387,43 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().error("--only: times '2:50-5:15' or bar numbers '40-90'")
     reuse_beats = None
     reuse_downs = None
+    if args.gp:                        # one tab for bass, lead and rhythm
+        if not Path(args.gp).is_file():
+            build_parser().error(f"--gp: no file {args.gp}")
+        ni_mod = _sibling("notesimport")
+        if Path(args.gp).suffix.lower() not in ni_mod.GP_EXTS:
+            build_parser().error("--gp: a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp)")
+        try:
+            gtracks = ni_mod.gp_tracks(args.gp)
+            rh, ld = _sibling("rhythmimport").split_guitars(args.gp, args.rhythm_track, args.lead_track)
+        except ValueError as e:
+            build_parser().error(f"--gp: {e}")
+        said = []
+        if any(t["is_bass"] and t["notes"] for t in gtracks) and not (args.notes_from or args.sections_from):
+            args.notes_from = args.gp
+            try:
+                bt = ni_mod.pick_track(gtracks, args.notes_track)
+                said.append(f"bass = track {bt['index'] + 1} {bt['name']!r}")
+            except ValueError:
+                pass
+        if rh is not None and not args.rhythm_notes_from:
+            args.rhythm_notes_from, args.rhythm_track = args.gp, str(rh["index"] + 1)
+            said.append(f"rhythm = track {rh['index'] + 1} {rh['name']!r}")
+        if ld is not None and not (args.lead_notes_from or args.lead_sections_from):
+            if src.is_dir() and args.notes_from:
+                print(f"--gp: lead guitar (track {ld['index'] + 1} {ld['name']!r}) not done on a result folder "
+                      f"together with the bass — run again with --lead-notes-from \"{args.gp}\" "
+                      f"--lead-track {ld['index'] + 1}")
+            else:
+                args.lead_notes_from, args.lead_track = args.gp, str(ld["index"] + 1)
+                said.append(f"lead = track {ld['index'] + 1} {ld['name']!r}")
+        print(f"{Path(args.gp).name}: " + ("; ".join(said) if said else "no bass, lead or rhythm track found")
+              + " (tracks: " + ", ".join(f"{t['index'] + 1} {t['name']}" for t in gtracks) + ")")
+    if args.rhythm_notes_from:
+        if not Path(args.rhythm_notes_from).is_file():
+            build_parser().error(f"--rhythm-notes-from: no file {args.rhythm_notes_from}")
+        if Path(args.rhythm_notes_from).suffix.lower() not in _sibling("notesimport").GP_EXTS:
+            build_parser().error("--rhythm-notes-from: a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp)")
     if args.sections_from:
         if args.notes_from:
             build_parser().error("--sections-from and --notes-from: use one of them")
@@ -3648,6 +3708,14 @@ def main(argv: list[str] | None = None) -> int:
                         print(w)
             except (OSError, ValueError) as e:
                 print(f"warning: Guitar Pro files not written: {e}")
+        if args.rhythm_notes_from:
+            try:
+                rim = _sibling("rhythmimport")
+                rpath, rrep = rim.write_folder(folder, args.rhythm_notes_from, args.rhythm_track, shift or 0.0, meta)
+                print(rim.report_line(rrep))
+                print(f"Rocksmith XML (rhythm): {rpath}")
+            except Exception as e:  # noqa: BLE001
+                print(f"warning: rhythm XML not written: {e}")
         project()
         return 0
 
@@ -3709,6 +3777,7 @@ def main(argv: list[str] | None = None) -> int:
         fetch_meta=_truthy(args.fetch_meta), gp_export=_truthy(args.gp_export), lead=_truthy(args.lead),
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
+        rhythm_notes_from=args.rhythm_notes_from, rhythm_track=args.rhythm_track,
         cents_min=float(args.cents_min), picked=_truthy(args.picked) if args.picked is not None else False,
         fewer_open=_truthy(args.fewer_open),
     )
