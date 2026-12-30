@@ -402,6 +402,16 @@ needs ~3× fewer position shifts than a "lowest fret" greedy choice. All weights
 live in `fretting.Weights`. For Guitar Pro input the tab already has strings
 and frets, so this is only needed to re-fret for another tuning/string count.
 
+**Open strings or fretted notes (`--fewer-open-strings`, ini `fewer_open = yes`).**
+On 45 charts by DjPavs, Dell and Shotfirer only 53 % of the disagreements were
+about the hand position; most of the rest was an open string here where the
+charter frets the note (the open A vs. the E string's 5th fret). Their charts
+have 9 % open strings, these 19 %. With the option an open string costs as
+much as a hand shift (`open_any` 1.0, `shift` 2.0): string/fret agreement
+0.67 → 0.76 on those 45, 0.69 → 0.72 on 11 other charters' charts, but 0.91 →
+0.85 on five of André's own charts, which use open strings — so it is a
+style, off by default.
+
 ## Slap & pop
 
 Slap bass follows a simple playing rule: **inside the parts you slap, notes
@@ -513,6 +523,16 @@ with the labels of the manifest (pick, techniques, tuning, tempo, notes) and
 `fingered`, `slap`, `repeats` (≥ 20 % fast repeats) or part of a charter's /
 song's name. To share the results, copy the folder without the `.flac` files.
 It reads XML and audio only.
+
+First sample (2.0.1, 45 songs: 19 Dell, 21 DjPavs, 5 Shotfirer; 16 picked,
+18 fingers, 11 slap): pitch-class F1 0.75 (picked 0.83, fingers 0.75, slap
+0.66), exact F1 0.65. Of the 35 310 chart notes, 10.8 % have no note of ours
+within 50 ms, 7.5 % are fast repeats of the same note, 2 % are a semitone off
+(mostly one song each: Mika, Miles Davis, a live album), 3.4 % another pitch.
+Our notes came 27–30 ms after the charted ones (→ `rsexport.ADVANCE_S` 15 →
+25 ms). Pick vs fingers from the attack (8 features, ridge, leave-one-out):
+62 % right vs 53 % always guessing "fingers" — not reliable, so `--picked`
+stays a choice. Fretting: see `--fewer-open-strings`.
 
 ## Defaults (`stems2midi.ini`)
 

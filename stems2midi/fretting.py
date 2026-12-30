@@ -203,6 +203,7 @@ class Weights:
     # (mean 0.88 → 0.91; Phil Collins +3 %, Manic −1.7 %).
     open_cross: float = 1.0
     open_cross_s: float = 0.6
+    open_any: float = 0.0        # any open string
 
 
 @dataclass
@@ -283,6 +284,8 @@ def _local_cost(fing: tuple, anchor: int | None, w: Weights) -> float:
         if f > w.high_fret:
             c += w.high_per_fret * (f - w.high_fret)
         c += w.per_fret * f
+        if f == 0:
+            c += w.open_any
     fretted = [f for _, f in fing if f > 0]
     if anchor is not None and fretted:
         if anchor < 5 and max(fretted) - anchor >= HAND_SPAN - 1:

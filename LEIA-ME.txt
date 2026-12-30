@@ -143,6 +143,8 @@ PREFERÊNCIAS (stems2midi.ini)
   Qualquer opção da linha de comandos pode ter aqui um valor por omissão (ex.: tuning = 5).
   Úteis:  charter = ALSRC     (o seu nome de autor no projeto do DLC Builder)
           fetch_meta = yes    (procurar sempre capa e letra na web)
+          fewer_open = yes    (trastos em vez de cordas soltas, como fazem os charters: o Lá no
+                               5.º trasto da corda Mi em vez da corda Lá solta; = --fewer-open-strings)
 • Se a pasta de plugins estiver em "Program Files", o instalador pede autorização de
   administrador para copiar o plugin. Depois de atualizar o FeedBack, corra de novo o INSTALAR.bat.
 

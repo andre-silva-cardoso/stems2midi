@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -172,6 +172,7 @@ class Options:
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
     picked: bool = False                    # played with a pick (Rocksmith bassPick)
+    fewer_open: bool = False                # fretting: fretted notes over open strings (charter style)
     auto_sustained: bool = True             # most notes = held notes cut in pieces → transcribe as --sustained
     cents_min: float = 15.0                 # recording's A440 offset written as centOffset from this many cents
     feedpak: bool = True                    # Artist - Title.feedpak (FeedBack's own song package, stems)
@@ -1997,6 +1998,14 @@ def _sibling(name: str):
     return importlib.import_module(name)
 
 
+# --fewer-open-strings: an open string costs as much as a hand shift of one fret, and
+# shifts cost less. Fit on the 45 charts (DjPavs / Dell / Shotfirer: string+fret
+# agreement 0.67 → 0.76; their open strings 9 % of the notes, ours 19 % → 7 %).
+# Not the default: André's own charts use open strings (0.91 → 0.85 with it).
+FEWER_OPEN_COST = 1.0
+FEWER_OPEN_SHIFT = 2.0
+
+
 def _fretting():
     return _sibling("fretting")
 
@@ -2818,8 +2827,10 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     def keep_strings(src):          # the tab's own string for each of its notes
                         s_ = getattr(src, "string", None)
                         return {s_} if s_ is not None else None
+                fw = _fretting().Weights(open_any=FEWER_OPEN_COST, shift=FEWER_OPEN_SHIFT) if opts.fewer_open \
+                    else None
                 fret = _fretting().assign_frets(notes, tab_tuning, max_fret=opts.max_fret,
-                                                allowed=keep_strings)
+                                                allowed=keep_strings, weights=fw)
                 res.warnings.extend(fret.warnings)
                 res.tuning = list(tab_tuning.strings)
                 slap_counts = None
@@ -2861,7 +2872,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                         res.warnings.append(f"Slap: no occurrence of {', '.join(slap_names)} "
                                             "(give them in Song parts).")
                 if slap_spec:
-                    slap_counts = _fretting().apply_slap(fret, _fretting().parse_sections(slap_spec))
+                    slap_counts = _fretting().apply_slap(fret, _fretting().parse_sections(slap_spec), weights=fw)
                 payload["version"] = 2
                 payload["tuning"] = {"strings": list(tab_tuning.strings), "label": tab_tuning.label(),
                                      "offsets": ([a - b for a, b in zip(tab_tuning.strings, GUITAR_STANDARD)]
@@ -3217,6 +3228,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cents-min", type=float, default=TUNING_MIN_CENTS, metavar="CENTS",
                    help="write the recording's distance from A440 as the arrangement's centOffset from this many "
                         "cents (default 15: A444 / A436 and beyond; 0 = always, 51 = never; ini: cents_min)")
+    p.add_argument("--fewer-open-strings", dest="fewer_open", action="store_true",
+                   help="fretting: fretted notes rather than open strings, as most charters do (A on the "
+                        "E string's 5th fret, not the open A; ini: fewer_open = yes)")
     p.add_argument("--no-auto-sustained", dest="auto_sustained", action="store_false",
                    help="don't switch to --sustained by itself when most notes are one held note cut in pieces")
     p.add_argument("--recheck", action="store_true",
@@ -3696,6 +3710,7 @@ def main(argv: list[str] | None = None) -> int:
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
         cents_min=float(args.cents_min), picked=_truthy(args.picked) if args.picked is not None else False,
+        fewer_open=_truthy(args.fewer_open),
     )
 
     last = {"pct": -1}

@@ -41,10 +41,13 @@ from pathlib import Path
 
 
 SUSTAIN_MIN_S = 0.25
-# The detected attack lands a little after where charters place the note:
-# on 12 charted songs the chart notes sit a median 16 ms earlier than our
-# onsets, so the export moves everything this much earlier.
-ADVANCE_S = 0.015
+# The detected attack lands a little after where charters place the note, so
+# the export moves everything this much earlier. 12 songs (1.x): median 16 ms.
+# 45 charts by DjPavs, Dell and Shotfirer (2.0.1): 27–30 ms (43 of 45 songs
+# late; Shotfirer ~5, DjPavs ~27, Dell ~38); pitch-class F1 with no offset
+# search, ±50 ms: 0.643 raw → 0.712 at 15 ms → 0.729 at 25 ms (±30 ms: 0.43 →
+# 0.56 → 0.60).
+ADVANCE_S = 0.025
 LEGATO_GAP_S = 0.06
 STANDARD_BASS = (28, 33, 38, 43, 48)      # E1 A1 D2 G2 (C3) — RS offsets are relative to these
 

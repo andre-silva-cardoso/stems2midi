@@ -19,6 +19,7 @@ PLUGIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_DIR))
 
 import stems2midi as s2m  # noqa: E402
+import rsexport as rx  # noqa: E402
 
 
 # ── note segmentation ───────────────────────────────────────────────────────
@@ -577,7 +578,7 @@ def test_rocksmith_xml_post_with_shift(client):
     assert r.status_code == 200, r.text
     root = ET.fromstring(r.content)
     assert root.findtext("artistName") == "Band" and root.findtext("albumName") == "LP"
-    assert abs(float(root.find(".//note").get("time")) - 5.985) < 0.002
+    assert abs(float(root.find(".//note").get("time")) - (6.0 - rx.ADVANCE_S)) < 0.002
     assert r.headers["x-stems2midi-shift"] == "+5.000"
     assert client.post(f"{base}/jobs/{jid}/rocksmith.xml", data={"shift": "99"}).status_code == 400
 

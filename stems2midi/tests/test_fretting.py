@@ -280,3 +280,19 @@ def test_fast_open_string_crossing_uses_the_string_above():
     slow = [NS(start=i * 0.8, end=i * 0.8 + 0.6, pitch=p) for i, p in enumerate(seq)]
     res = fr.assign_frets(slow, [28, 33, 38, 43])
     assert {(n.string, n.fret) for n in res.notes if n.pitch == 33} == {(1, 0)}     # slow: open A stays
+
+
+def test_fewer_open_strings_option():
+    # E–A–B–C–A–E: the open A by default, the E string's 5th fret with --fewer-open-strings
+    pitches = [28, 33, 35, 36, 33, 28]
+    base = fr.assign_frets(seq(pitches), "4")
+    assert any(n.fret == 0 for n in base.notes)
+    import stems2midi as s2m
+    w = fr.Weights(open_any=s2m.FEWER_OPEN_COST, shift=s2m.FEWER_OPEN_SHIFT)
+    fewer = fr.assign_frets(seq(pitches), "4", weights=w)
+    assert sum(n.fret == 0 for n in fewer.notes) < sum(n.fret == 0 for n in base.notes)
+    tun = fr.parse_tuning("4")
+    assert [tun.strings[n.string] + n.fret for n in fewer.notes] == pitches
+    assert fewer.notes[0].fret == 0          # the low E: nothing else can play it
+    a = s2m.build_parser().parse_args(["x.mp3", "--fewer-open-strings"])
+    assert a.fewer_open is True

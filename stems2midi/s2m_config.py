@@ -25,6 +25,7 @@ Example::
     feedpak = yes            ; write Artist - Title.feedpak (FeedBack's own package, with the stems)
     feedpak_dir = D:\\FeedBack\\dlc   ; also copy the .feedpak there (FeedBack's songs folder)
     cents_min = 15           ; recording off A440 by this many cents → centOffset (15 ≈ A444 / A436)
+    fewer_open = no          ; fretting: fretted notes over open strings (charter style)
 
     [feedback]
     plugins_dir = C:\\Program Files\\feedback\\current\\resources\\slopsmith\\plugins
@@ -75,6 +76,7 @@ CLI_KEYS = {
     "feedpak_dir": "feedpak_dir",
     "beats": "beats",
     "cents_min": "cents_min",
+    "fewer_open": "fewer_open",
 }
 
 
