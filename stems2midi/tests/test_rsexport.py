@@ -384,3 +384,16 @@ def test_dataset_scan_finds_bass_charts(tmp_path):
     assert r["id"] == "Shotfirer__Band_Song_v1_p" and r["charter"] == "Shotfirer"
     assert r["picked"] is True and r["audio"].endswith("song.ogg") and r["notes"] == len(p["notes"])
     assert (tmp_path / "out" / "index.csv").is_file()
+
+
+def test_dataset_scan_reads_labels_from_a_raw_unpack(tmp_path):
+    import json as _json
+    import dataset
+    m = tmp_path / "root" / "Dell" / "Band_Song_p" / "manifests" / "songs_dlc_x"
+    m.mkdir(parents=True)
+    attrs = {"ArrangementName": "Bass", "ArtistName": "Band", "SongName": "Song", "NotesHard": 500,
+             "SongAverageTempo": 100, "ArrangementProperties": {"bassPick": 1, "slapPop": 1, "pathBass": 1}}
+    (m / "x_bass.json").write_text(_json.dumps({"Entries": {"a": {"Attributes": attrs}}}), encoding="utf-8")
+    rows = dataset.scan(tmp_path / "root", tmp_path / "out")
+    assert len(rows) == 1 and rows[0]["xml"] == "" and rows[0]["charter"] == "Dell"
+    assert rows[0]["picked"] is True and rows[0]["slap_pop"] == 1 and rows[0]["notes"] == 500

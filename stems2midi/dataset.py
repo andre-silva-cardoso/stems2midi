@@ -104,7 +104,57 @@ def find_songs(root: Path) -> list[dict]:
         seen.add(sid)
         out.append({"id": sid, "xml": str(xml), "audio": str(find_audio(xml, root) or ""),
                     "charter": xml.relative_to(root).parts[0] if len(xml.relative_to(root).parts) > 1 else ""})
+    # a raw unpack (DLC Builder "Unpack PSARC"): the notes are only in the binary .sng, but the
+    # manifest JSON has the labels (pick, techniques, tuning…) — listed so the songs worth importing
+    # (DLC Builder "Import PSARC" → arr_bass_RS2.xml + .ogg) can be chosen
+    have = {Path(r["xml"]).parent for r in out}
+    for js in sorted(root.rglob("*.json")):
+        if "manifests" not in [x.lower() for x in js.parts] or "_stems" in str(js).lower():
+            continue
+        attrs = manifest_bass(js)
+        if attrs is None:
+            continue
+        song_dir = js.parents[[x.lower() for x in reversed(js.parts)].index("manifests")]
+        if any(h == song_dir or song_dir in h.parents for h in have):
+            continue
+        sid = re.sub(r"[^\w.-]+", "_", "__".join(song_dir.relative_to(root).parts) or js.stem)[:120]
+        if sid in seen:
+            continue
+        seen.add(sid)
+        rel = song_dir.relative_to(root).parts
+        out.append({"id": sid, "xml": "", "manifest": str(js), "audio": "",
+                    "charter": rel[0] if len(rel) > 1 else "", "attrs": attrs})
     return out
+
+
+def manifest_bass(js: Path) -> dict | None:
+    """The Attributes of a manifest JSON's bass arrangement, else None."""
+    try:
+        data = json.loads(js.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, ValueError):
+        return None
+    for v in (data.get("Entries") or {}).values():
+        a = (v or {}).get("Attributes") or {}
+        props = a.get("ArrangementProperties") or {}
+        if "bass" in str(a.get("ArrangementName", "")).lower() or str(props.get("pathBass", "0")) == "1":
+            return a
+    return None
+
+
+def manifest_labels(a: dict) -> dict:
+    props = a.get("ArrangementProperties") or {}
+    on = lambda k: str(props.get(k, 0)) in ("1", "True", "true")  # noqa: E731
+    tun = a.get("Tuning") or {}
+    techs = {k: 1 for k in ("slapPop", "hopo", "slides", "unpitchedSlides", "bends", "tapping", "vibrato",
+                             "fretHandMutes", "palmMutes", "harmonics", "doubleStops", "sustain", "syncopation",
+                             "fifthsAndOctaves", "twoFingerPicking", "fingerPicking") if on(k)}
+    return {"artist": str(a.get("ArtistName", "")), "title": str(a.get("SongName", "")),
+            "picked": on("bassPick"), "slap_pop": int(on("slapPop")),
+            "notes": int(a.get("NotesHard") or 0), "techniques": techs,
+            "tuning_offsets": [int(tun.get(f"string{i}", 0)) for i in range(6)],
+            "cents": float(a.get("CentOffset") or 0), "tempo": float(a.get("SongAverageTempo") or 0),
+            "length": float(a.get("SongLength") or 0),
+            "chart": "manifest only: import the .psarc in DLC Builder for the XML + .ogg"}
 
 
 # ── labels from the chart ───────────────────────────────────────────────────
@@ -131,14 +181,14 @@ def scan(root: Path, out: Path) -> list[dict]:
     rows = []
     for s in find_songs(root):
         try:
-            s.update(chart_labels(s["xml"]))
+            s.update(chart_labels(s["xml"]) if s["xml"] else manifest_labels(s.pop("attrs")))
         except Exception as e:  # noqa: BLE001 — a broken XML is listed, not fatal
             s["error"] = f"{type(e).__name__}: {e}"
         rows.append(s)
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
     cols = ["id", "charter", "artist", "title", "picked", "slap_pop", "notes", "fast_repeats", "repeat_share",
-            "tempo", "audio", "error"]
+            "tempo", "audio", "chart", "error"]
     with open(out / "index.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore", delimiter=";")
         w.writeheader()
@@ -272,7 +322,7 @@ def run(root: Path, out: Path, model: str, device: str, where: str = "", limit: 
         shuffle: bool = False, force: bool = False) -> int:
     idx = out / "index.json"
     rows = json.loads(idx.read_text(encoding="utf-8")) if idx.is_file() else scan(root, out)
-    rows = [r for r in rows if r.get("audio") and not r.get("error")]
+    rows = [r for r in rows if r.get("audio") and r.get("xml") and not r.get("error")]
     for w in [x.strip().lower() for x in where.split(",") if x.strip()]:
         if w == "picked":
             rows = [r for r in rows if r.get("picked")]
@@ -338,9 +388,11 @@ def main(argv=None) -> int:
     if a.cmd == "scan":
         rows = scan(root, out)
         ok = [r for r in rows if not r.get("error")]
+        man = sum(1 for r in ok if not r.get("xml"))
         print(f"{len(rows)} bass chart(s): {sum(1 for r in ok if r.get('picked'))} picked, "
-              f"{sum(1 for r in ok if (r.get('techniques') or {}).get('slap'))} with slap, "
-              f"{sum(1 for r in ok if not r.get('audio'))} without audio, "
+              f"{sum(1 for r in ok if (r.get('techniques') or {}).get('slap') or r.get('slap_pop'))} with slap, "
+              f"{man} only unpacked (labels from the manifest; import them in DLC Builder to measure), "
+              f"{sum(1 for r in ok if r.get('xml') and not r.get('audio'))} without audio, "
               f"{sum(1 for r in rows if r.get('error'))} unreadable → {out / 'index.csv'}")
         return 0
     return run(root, out, a.model, a.device, a.where, a.limit, a.shuffle, a.force)

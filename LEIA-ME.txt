@@ -117,7 +117,9 @@ MEDIR CONTRA CHARTS DE OUTROS CHARTERS (dataset.bat)
     dataset.bat run  "D:\CDLC\desempacotados" --where picked --limit 40
   Resultados em _stems2midi_dataset\ (index.csv; songs\<id>\result.json e curves.npz; o stem do
   baixo fica em bass.flac e é reaproveitado). Pode parar e continuar: as músicas já feitas são
-  saltadas (--force refaz). --where: picked, fingered, slap, repeats, ou parte do nome do
+  saltadas (--force refaz). Pastas só desempacotadas ("Unpack PSARC" do DLC Builder: .sng e .wem,
+  sem XML) aparecem no index.csv com as etiquetas do manifesto (palheta, técnicas, afinação…) e
+  chart = "manifest only": escolha as que interessam e importe-as ("Import PSARC") para medir. --where: picked, fingered, slap, repeats, ou parte do nome do
   charter / música. Para partilhar os resultados copie a pasta sem os .flac.
 
 PREFERÊNCIAS (stems2midi.ini)

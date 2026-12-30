@@ -505,7 +505,11 @@ tuning, tempo, fast repeats). `run` separates the bass (BS-RoFormer, kept as
 version's notes, the slap guess) and `curves.npz` (pitch / level / onset
 curves and attack features at every chart note — enough to re-run the
 segmentation without the audio). A song with results is skipped, so a run can
-stop and go on later; `--force` redoes it. `--where` takes `picked`,
+stop and go on later; `--force` redoes it. A raw unpack (DLC Builder's *Unpack PSARC*: `songs\bin\*.sng`, `audio\*.wem`,
+`manifests\…\*_bass.json`) has no readable notes; `scan` still lists those songs
+with the labels of the manifest (pick, techniques, tuning, tempo, notes) and
+`chart` = "manifest only", so you can pick the ones worth importing with
+*Import PSARC* (which writes `arr_bass_RS2.xml` + `.ogg`). `--where` takes `picked`,
 `fingered`, `slap`, `repeats` (≥ 20 % fast repeats) or part of a charter's /
 song's name. To share the results, copy the folder without the `.flac` files.
 It reads XML and audio only.
