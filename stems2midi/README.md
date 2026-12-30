@@ -1002,8 +1002,10 @@ rhythm.bat "<song>_stems" --chords "G Cadd9 A C D" --strum "D..U..D..U..D.U."
   *vocabulary*; when each chord is played is found in the guitar stem (every
   half bar against the chords' notes, Viterbi-smoothed so a change has to
   hold).
-* `--strum`: one bar on the 1/16 grid, `D` down, `U` up, `x` muted, `.`
-  nothing (8 characters = 1/8 grid; `B`/`C` for baixo/cima work too). `auto`
+* `--strum`: one bar on the 1/16 grid, `D` down, `U` up, `x` muted, `P`
+  passagem (a quick muted stroke on the way back up, before the next down),
+  `.` nothing (8 characters = 1/8 grid; `B`/`C` for baixo/cima work too) — or
+  words: `--strum "baixo cima cima baixo cima cima baixo passagem"`. `auto`
   reads it from the stem: the 1/16 slots where the guitar strums most often,
   down on even slots and up on odd ones (the hand's motion).
 

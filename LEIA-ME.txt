@@ -114,7 +114,10 @@ GUITARRA RITMO EM GUITAR PRO (rhythm.bat, experimental)
     rhythm.bat "<música>_stems" --chords "G Cadd9 A C D" --strum "B..C..B..C..B.C."
   --chords: a cifra (só as linhas de acordes contam) ou a lista de acordes; quando muda cada
   acorde é encontrado no stem da guitarra. --strum: um compasso em semicolcheias, B/D baixo,
-  C/U cima, x abafado, . nada (8 caracteres = colcheias); auto = lido do stem.
+  C/U cima, x abafado, P passagem (movimento rápido abafado, para cima), . nada
+  (8 caracteres = colcheias); ou por palavras:
+    --strum "baixo cima cima baixo cima cima baixo passagem"
+  auto = lido do stem.
   Resultado: guitar_rhythm.gp5 (acordes em posições normais, setas de palhetada, nome e
   diagrama do acorde quando muda), para corrigir no Guitar Pro.
 

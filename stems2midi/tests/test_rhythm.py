@@ -20,6 +20,8 @@ def test_strum_patterns():
     assert "".join(rhythm.parse_strum("D..U..D..U..D.U.")) == "D..U..D..U..D.U."
     assert "".join(rhythm.parse_strum("B C C B C C B -")) == "D.U.U.D.U.U.D..."
     assert "".join(rhythm.parse_strum("DxUx DxUx DxUx DxUx")) == "DxUxDxUxDxUxDxUx"
+    assert "".join(rhythm.parse_strum("baixo, cima, cima, baixo, cima, cima, baixo, passagem")) == "D.U.U.D.U.U.D.P."
+    assert "".join(rhythm.parse_strum("D..U..D..U..D.UP")) == "D..U..D..U..D.UP"
     with pytest.raises(ValueError):
         rhythm.parse_strum("DUD")
 
@@ -56,4 +58,9 @@ def test_build_writes_strums_with_directions(tmp_path):
     assert beats[0].effect.stroke.direction == gp.BeatStrokeDirection.down
     assert beats[1].effect.stroke.direction == gp.BeatStrokeDirection.up
     names = [b.effect.chord.name for b in beats if b.effect.chord]
+    song = rhythm.build(beat_map, [(0.0, "G")], rhythm.parse_strum("D.U.U.D.U.U.D.P."))
+    gp.write(song, str(tmp_path / "p.gp5"))
+    last = [b for b in gp.parse(str(tmp_path / "p.gp5")).tracks[0].measures[0].voices[0].beats if b.notes][-1]
+    assert last.effect.stroke.direction == gp.BeatStrokeDirection.up
+    assert all(n.type == gp.NoteType.dead for n in last.notes)
     assert names[:2] == ["G", "C"]

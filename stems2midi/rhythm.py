@@ -13,7 +13,8 @@ Pro, then use it as any tab (``--lead-notes-from`` / ``--notes-from``).
   compared with the chords' notes; a change needs to hold to count).
 * strumming: one bar on a 1/16 grid, ``D`` down, ``U`` up, ``x`` a muted
   strum, ``.`` nothing — ``--strum "D..U..D..U..D.U."`` (16 characters; 8
-  characters = 1/8 grid). ``--strum auto`` reads it from the stem: the
+  characters = 1/8 grid; ``P`` passagem, a quick muted stroke on the way back up; or words,
+  ``--strum "baixo cima cima baixo cima cima baixo passagem"``). ``--strum auto`` reads it from the stem: the
   1/16 positions where the guitar strums most often (down on the even 1/16s,
   up on the odd ones, as the hand moves).
 
@@ -173,16 +174,27 @@ def detect_chords(y: np.ndarray, sr: int, beats, names: list[str], beats_per_ste
     return out
 
 
+WORDS = {"d": "D", "b": "D", "baixo": "D", "down": "D", "u": "U", "c": "U", "cima": "U", "up": "U",
+         "x": "x", "abafado": "x", "mute": "x", "muted": "x", "p": "P", "passagem": "P", "pass": "P",
+         ".": ".", "-": ".", "pausa": ".", "rest": "."}
+
+
 def parse_strum(s: str) -> list[str]:
-    """16 slots of 'D' / 'U' / 'x' / '.' (an 8-character pattern is on the 1/8 grid)."""
-    s = re.sub(r"\s|\|", "", s.upper()).replace("-", ".").replace("B", "D").replace("C", "U")
-    s = s.replace("X", "x")
-    if len(s) == 8:
-        s = "".join(c + "." for c in s)
-    if len(s) != 16 or any(c not in "DUx." for c in s):
-        raise ValueError("strumming: 16 characters D / U / x / . for one bar on the 1/16 grid "
-                         "(or 8 on the 1/8 grid), e.g. D..U..D..U..D.U.")
-    return list(s)
+    """16 slots of 'D' down / 'U' up / 'x' muted strum / 'P' passagem (a quick muted up-stroke on
+    the way back) / '.' nothing. 8 slots = the 1/8 grid. Letters (``D..U..D..U..D.U.``,
+    B = baixo, C = cima) or words separated by spaces / commas (``baixo, cima, cima, ..., passagem``)."""
+    toks = [t for t in re.split(r"[\s,;|]+", s.strip().lower()) if t]
+    if len(toks) > 1 and all(t in WORDS for t in toks):
+        out = [WORDS[t] for t in toks]
+    else:
+        out = [WORDS.get(c, "?") for c in re.sub(r"[\s,;|]", "", s.lower())]
+    if len(out) == 8:
+        out = [x for c in out for x in (c, ".")]
+    if len(out) != 16 or "?" in out:
+        raise ValueError("strumming: one bar of 16 slots (1/16 grid) or 8 (1/8 grid) — D/B down, U/C up, "
+                         "x muted, P passagem, . nothing — e.g. D..U..D..U..D.U. or "
+                         "\"baixo cima cima baixo cima cima baixo passagem\"")
+    return out
 
 
 def suggest_strum(y: np.ndarray, sr: int, beats, downbeats, share: float = 0.5) -> str:
@@ -272,10 +284,12 @@ def build(beat_map, chords: list[tuple[float, str]], strum: list[str], meta: dic
                         if f is None:
                             continue
                         note = gp.Note(beat, value=int(f), string=6 - s,
-                                       type=gp.NoteType.dead if kind == "x" else gp.NoteType.normal)
+                                       type=gp.NoteType.dead if kind in "xP" else gp.NoteType.normal)
                         beat.notes.append(note)
+                    up = kind in "UP" or (kind == "x" and s16 % 2 == 1)      # a muted strum: the hand's way
                     beat.effect.stroke = gp.BeatStroke(
-                        direction=gp.BeatStrokeDirection.up if kind == "U" else gp.BeatStrokeDirection.down, value=32)
+                        direction=gp.BeatStrokeDirection.up if up else gp.BeatStrokeDirection.down,
+                        value=64 if kind == "P" else 32)                        # passagem: quicker
                     if name != last_chord:
                         ch = gp.Chord(length=6, name=name)
                         ch.strings = [-1 if f is None else int(f) for f in reversed(frets)]
@@ -330,7 +344,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", help="a result folder (<song>_stems) with guitar.wav / guitar.flac")
     ap.add_argument("--chords", required=True, help="chord sheet file (cifra.txt) or chord list \"G Cadd9 A C D\"")
-    ap.add_argument("--strum", default="auto", help="one bar, 16 slots D/U/x/. (or 8 on the 1/8 grid); auto = from the stem")
+    ap.add_argument("--strum", default="auto", help="one bar, 16 slots D/U/x/P/. (or 8 on the 1/8 grid), or words baixo/cima/abafado/passagem; auto = from the stem")
     ap.add_argument("--shift", type=float, default=None, help="EOF lead-in (default: from song_lead<N>s.ogg)")
     ap.add_argument("-o", "--out", help="output .gp5 (default <folder>/guitar_rhythm.gp5)")
     if argv is None:
@@ -341,7 +355,7 @@ def main(argv=None) -> int:
             argv = None
     a = ap.parse_args(argv)
     r = run(Path(a.folder), a.chords, a.strum, a.shift, Path(a.out) if a.out else None)
-    print(f"Strumming: {r['strum']}  (D down, U up, x muted, . none; one bar of 1/16s)")
+    print(f"Strumming: {r['strum']}  (D down, U up, x muted, P passagem, . none; one bar of 1/16s)")
     print(f"Chords: {' '.join(r['chords'])} — {r['changes']} change(s):")
     print("  " + "  ".join(f"{int(t // 60)}:{t % 60:04.1f} {c}" for t, c in r["timeline"]))
     print(f"Guitar Pro: {r['file']}")
