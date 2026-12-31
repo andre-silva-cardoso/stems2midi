@@ -618,8 +618,8 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
             ref_len = None
     _set_text(root, "songLength", f"{ref_len or max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
     fit = fit_timeline(root)
-    strum_sustains(root)
     smaller = shape_strums(root, shapes)
+    strum_sustains(root)            # after the smaller shapes: highDensity = the same shape as the strum before
     n_shapes = hand_shapes(root)
     bare = repeat_chords(root)
     lv = _level(root)
@@ -632,6 +632,9 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
     yr = root.find("albumYear")
     if yr is not None and not (yr.text or "").strip():
         root.remove(yr)
+    for el in root.iter():          # a chord left without its notes must be <chord … />, not <chord …>\n</chord>:
+        if not len(el) and el.text is not None and not el.text.strip():     # DLC Builder's reader then
+            el.text = None                                                  # expects a chordNote inside
     return rx._serialize(root), report
 
 

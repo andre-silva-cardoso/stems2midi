@@ -1,5 +1,6 @@
 """rhythmimport.py — a Rhythm arrangement (chords) from a Guitar Pro tab, lined up with the guitar stem."""
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -73,6 +74,8 @@ def test_rhythm_xml_from_a_tab(tmp_path):
     assert all(n_str(c) == 3 for c in chords if c.get("strum") == "up")                   # up3: top strings
     assert any(n_str(c) > 3 for c in chords if c.get("strum") == "down")
     assert sum(1 for c in chords if c.findall("chordNote")) < len(chords) / 3              # repeats are bare
+    text = out.read_text(encoding="utf-8")
+    assert not re.search(r"<chord [^>]*[^/]>\s*</chord>", text)    # bare chords self-closed (DLC Builder's reader)
     assert len(root.findall(".//handShapes/handShape")) >= 5
     first = min(float(c.get("time")) for c in chords if c.get("strum") == "down")
     assert abs(first - (lag - rx.ADVANCE_S)) < 0.06       # on the stem's first strum
