@@ -64,6 +64,40 @@ def _shift(folder: Path, shift: float | None) -> float:
         return 0.0
 
 
+# ── files you may have edited ─────────────────────────────────────────────────
+STAMPS = ".gp_written.json"            # {file name: sha1 when this tool wrote it} (shared with bass.gp5)
+
+
+def _sha1(p: Path) -> str:
+    import hashlib
+    return hashlib.sha1(Path(p).read_bytes()).hexdigest()
+
+
+def _target(folder: Path, name: str, notes: list[str]) -> Path:
+    """``name``, unless the file there changed since this tool wrote it (your edits in Guitar Pro /
+    TuxGuitar): then "<name> (new).gp5" beside it, and yours stays."""
+    p = folder / name
+    try:
+        stamps = json.loads((folder / STAMPS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        stamps = {}
+    if p.is_file() and stamps.get(name) != _sha1(p):
+        notes.append(f"{name} was changed after it was written (your edits?) — kept; the new one is "
+                     f"{p.stem} (new).gp5")
+        return folder / f"{p.stem} (new).gp5"
+    return p
+
+
+def _stamp(folder: Path, p: Path) -> None:
+    f = folder / STAMPS
+    try:
+        stamps = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        stamps = {}
+    stamps[p.name] = _sha1(p)
+    f.write_text(json.dumps(stamps), encoding="utf-8")
+
+
 # ── vocals + lyrics ────────────────────────────────────────────────────────────
 
 def _string_fret(m: int) -> tuple[int, int]:
@@ -75,6 +109,36 @@ def _string_fret(m: int) -> tuple[int, int]:
         if 0 <= m - o <= 12:
             return k + 1, m - o
     return 1, max(0, m - GUITAR_STD[0])
+
+
+def line_texts(song, sylls: list[dict], beat_map, shift: float, meter: int = 4) -> int:
+    """Each sung line as a text over the first beat of the bar it starts in, on the rhythm guitar (or the
+    bass) — the words in view while writing the guitar (TuxGuitar shows a track's lyrics only with
+    that track). Returns the lines placed."""
+    import gpexport as gx
+    target = next((t for t in song.tracks if "rhythm" in t.name.lower()), None) or song.tracks[0]
+    beat_t, downs = gx.bar_grid(beat_map, meter)
+    bars = sorted((float(beat_t[i]), b) for i, b in downs.items())
+    lines: dict[int, list[dict]] = {}
+    for sy in sylls:
+        lines.setdefault(int(sy.get("line", 0)), []).append(sy)
+    placed = 0
+    for _k, ss in sorted(lines.items()):
+        ss.sort(key=lambda x: x["t"])
+        t = ss[0]["t"] + shift
+        bar = max((b for bt, b in bars if bt <= t + 0.05), default=None)
+        if bar is None or not 1 <= bar <= len(target.measures):
+            continue
+        words = ""
+        for sy in ss:
+            words += ("" if not words else (" " if sy.get("first", True) else "")) + str(sy.get("text", ""))
+        beats = target.measures[bar - 1].voices[0].beats
+        if beats:
+            b0 = beats[0]
+            if words not in (b0.text or ""):
+                b0.text = (b0.text + " / " if b0.text else "") + words
+            placed += 1
+    return placed
 
 
 def lyric_text(sylls: list[dict]) -> str:
@@ -165,9 +229,11 @@ def _rests(voice, header, s16: int, l16: int) -> None:
 
 # ── all the tracks in one file ─────────────────────────────────────────────────
 
-def song_tracks(folder: str | Path, shift: float | None = None, rhythm_song=None) -> tuple[Path | None, str]:
+def song_tracks(folder: str | Path, shift: float | None = None, rhythm_song=None,
+                rhythm_from: str | Path | None = None, notes: list[str] | None = None) -> tuple[Path | None, str]:
     """song_tracks.gp5 in ``folder``: bass.gp5 + rhythm + lead + vocals with lyrics (what there is).
-    Returns (path or None, a note)."""
+    ``rhythm_from``: a tab whose rhythm track is the one to use (the one just taken in). Returns
+    (path or None, a note)."""
     import guitarpro as gp
     import rhythm as rh
     import rsexport as rx
@@ -179,7 +245,14 @@ def song_tracks(folder: str | Path, shift: float | None = None, rhythm_song=None
     base = gp.parse(str(bass))
     base.tracks = base.tracks[:1]
     extras = []
-    if rhythm_song is not None:
+    if rhythm_from is not None and Path(rhythm_from).is_file() and Path(rhythm_from).suffix.lower() == ".gp5":
+        import rhythmimport as ri
+        rt, _ld = ri.split_guitars(rhythm_from)
+        if rt is not None:
+            rs = gp.parse(str(rhythm_from))
+            rs.tracks = [rs.tracks[rt["index"]]]
+            extras.append(rs)
+    elif rhythm_song is not None:
         tmp = folder / ".rhythm_tmp.gp5"
         gp.write(rhythm_song, str(tmp))
         extras.append(gp.parse(str(tmp)))
@@ -190,7 +263,7 @@ def song_tracks(folder: str | Path, shift: float | None = None, rhythm_song=None
         extras.append(gp.parse(str(folder / "guitar.gp5")))
     skipped = rh.merge_tracks(base, extras)
     lyr = folder / "vocals.lyrics.json"
-    n_syl = 0
+    n_syl = n_lines = 0
     if lyr.is_file():
         try:
             sylls = json.loads(lyr.read_text(encoding="utf-8")).get("syllables") or []
@@ -201,11 +274,20 @@ def song_tracks(folder: str | Path, shift: float | None = None, rhythm_song=None
             skipped.append(f"lyrics ({e})")
     if len(base.tracks) < 2:
         return None, ""
-    out = folder / TRACKS
+    if lyr.is_file():
+        try:
+            n_lines = line_texts(base, json.loads(lyr.read_text(encoding="utf-8")).get("syllables") or [],
+                                 rx.beat_map_for(_payload(folder), shift=shift), shift)
+        except (OSError, ValueError, IndexError):
+            n_lines = 0
+    out = _target(folder, TRACKS, notes if notes is not None else [])
     gp.write(base, str(out))
+    _stamp(folder, out)
     note = " (tracks: " + ", ".join(t.name for t in base.tracks) + ")"
     if n_syl:
         note += f", {n_syl} syllables of the lyrics under the vocals"
+    if lyr.is_file() and n_lines:
+        note += f", each sung line ({n_lines}) as a text over the {base.tracks[1].name if len(base.tracks) > 2 else 'bass'}"
     if skipped:
         note += "; left out: " + ", ".join(skipped)
     return out, note
@@ -315,12 +397,13 @@ def examples_lyrics(song, bars: list[int]):
                      + [gp.LyricLine() for _ in range(gp.Lyrics.maxLineCount - 1)])
 
 
-def examples(folder: str | Path) -> tuple[Path | None, str]:
-    """song_tracks.examples.gp5: the bars of one example of each part, from song_tracks.gp5, each
-    starting at a marker with the part's name."""
+def examples(folder: str | Path, full: Path | None = None,
+             notes: list[str] | None = None) -> tuple[Path | None, str]:
+    """song_tracks.examples.gp5: the bars of one example of each part, from song_tracks.gp5 (or
+    ``full``), each starting at a marker with the part's name."""
     import guitarpro as gp
     folder = Path(folder)
-    full = folder / TRACKS
+    full = Path(full) if full else folder / TRACKS
     _occ, ex = structure(folder)
     if not full.is_file() or not ex:
         return None, ""
@@ -346,8 +429,9 @@ def examples(folder: str | Path) -> tuple[Path | None, str]:
             td.measures.append(m)
     _set_tempos(dst, [tempos_src[b - 1] for _n, b in picks])
     dst.lyrics = examples_lyrics(src, [b for _n, b in picks])   # the words sung in these bars
-    out = folder / EXAMPLES
+    out = _target(folder, EXAMPLES, notes if notes is not None else [])
     gp.write(dst, str(out))
+    _stamp(folder, out)
     return out, " (" + ", ".join(f"{e['name']} {len(e['bars'])} bars" for e in ex) + ")"
 
 
@@ -408,20 +492,23 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
     return out, note
 
 
-def write_all(folder: str | Path, shift: float | None = None, rhythm_song=None) -> list[str]:
-    """song_tracks.gp5 + song_tracks.examples.gp5; lines for the log. Never raises."""
-    lines = []
+def write_all(folder: str | Path, shift: float | None = None, rhythm_song=None,
+              rhythm_from: str | Path | None = None) -> list[str]:
+    """song_tracks.gp5 + song_tracks.examples.gp5 (files you changed are kept: the new ones are
+    "… (new).gp5"); lines for the log. Never raises."""
+    lines: list[str] = []
+    kept: list[str] = []
     try:
-        p, note = song_tracks(folder, shift, rhythm_song)
+        p, note = song_tracks(folder, shift, rhythm_song, rhythm_from, kept)
         if p is not None:
             lines.append(f"All parts together: {p.name}{note}")
-            q, n2 = examples(folder)
+            q, n2 = examples(folder, p, kept)
             if q is not None:
                 lines.append(f"One example of each part, all tracks: {q.name}{n2} — fix them, then "
-                             f"stems2midi.bat <folder> --gp-examples {q.name}")
+                             f'stems2midi.bat <folder> --gp-examples "{q.name}"')
     except Exception as e:  # noqa: BLE001 — an extra
         lines.append(f"song_tracks.gp5 not written: {e}")
-    return lines
+    return lines + kept
 
 
 def main(argv=None) -> int:

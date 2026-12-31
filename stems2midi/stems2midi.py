@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.1.3"
+__version__ = "2.1.4"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -1445,11 +1445,14 @@ def stem_onsets(y: np.ndarray, sr: int, gate_db: float = -45.0) -> np.ndarray:
 
 
 def notes_from_file(path: str | Path, y: np.ndarray, sr: int,
-                    track: str | None = None, kind: str = "bass") -> tuple[list[Note], dict]:
+                    track: str | None = None, kind: str = "bass", beat_map=None,
+                    shift: float = 0.0) -> tuple[list[Note], dict]:
     """Notes of another transcriber's MusicXML / MIDI / Guitar Pro file, lined
     up with the stem ``y`` (see notesimport.py). A Guitar Pro tab also gives
     each note's string and slap/pop/hammer-on/pull-off/slide, and ``info``
-    its track and tuning ("gp")."""
+    its track and tuning ("gp"). ``beat_map`` (the folder's XML beat map, + ``shift``):
+    a tab written on those bars (bass.gp5, song_tracks.gp5 …) is placed beat for beat
+    instead of lined up by ear."""
     ni = _sibling("notesimport")
     gp = None
     if Path(path).suffix.lower() in ni.GP_EXTS:
@@ -1460,8 +1463,29 @@ def notes_from_file(path: str | Path, y: np.ndarray, sr: int,
 
     def ref_notes():            # only when no single tempo ratio fits: a quick transcription to follow
         return [(n.start, n.pitch) for n in transcribe_pyin(y, sr)]
-    song, info = ni.line_up([r[:3] for r in raw], onsets, pitch_score=ni.stem_pitch_score(y, sr),
-                            ref_notes=ref_notes)
+    pair = None
+    if gp and beat_map and gp.get("beats"):
+        try:
+            pair = _sibling("rhythmimport").same_bars_list(gp["beats"], beat_map)
+        except Exception as e:  # noqa: BLE001
+            log.debug("same bars: %s", e)
+    if pair is not None:        # the tab is on this song's bars: beat for beat (XML time → stem time)
+        f = _sibling("rhythmimport").time_map(*pair)
+        back = _sibling("rsexport").ADVANCE_S - shift
+        song = []
+        for r in raw:
+            t = float(f(r[0])) + back
+            e = float(f(r[0] + r[1])) + back
+            song.append((round(t, 4), round(max(0.03, e - t), 4), r[2]))
+        on = np.sort(np.asarray(onsets, float))
+        near = [bool(len(on)) and float(np.min(np.abs(on - t))) <= 0.06 for t, _d, _m in song]
+        info = {"method": "bars", "ratio": 1.0, "offset": 0.0, "notes": len(song), "quality": 1.0,
+                "on_attack": int(sum(near)), "share_on_attack": round(float(np.mean(near)) if near else 0.0, 3),
+                "tempo_note": "on this song's bars, beat for beat", "src": list(range(len(raw))),
+                "unmatched": []}
+    else:
+        song, info = ni.line_up([r[:3] for r in raw], onsets, pitch_score=ni.stem_pitch_score(y, sr),
+                                ref_notes=ref_notes)
     song, info["shortened"] = ni.trim_to_sound(song, y, sr)
     notes = []
     dur = len(y) / sr
@@ -2696,7 +2720,19 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                         use = "all"
                 engine = "file" if use.lower() == "all" else "pyin+file"
                 sub(0.05, "transcribe", f"Lining up the notes of {Path(nf_file).name}…")
-                file_notes, imp = notes_from_file(nf_file, stems_audio[stem].mean(axis=0), sr, nf_track, kind)
+                prev_bm = None          # a tab written on this folder's bars: placed beat for beat
+                try:
+                    _prev = out / ("guitar.notes.json" if lead else "bass.notes.json")
+                    if not _prev.is_file():
+                        _prev = out / "bass.notes.json"
+                    if _prev.is_file():
+                        _ppl = json.loads(_prev.read_text(encoding="utf-8"))
+                        if _ppl.get("beats"):
+                            prev_bm = _sibling("rsexport").beat_map_for(_ppl, shift=opts.rs_shift)
+                except (OSError, ValueError):
+                    prev_bm = None
+                file_notes, imp = notes_from_file(nf_file, stems_audio[stem].mean(axis=0), sr, nf_track, kind,
+                                                  beat_map=prev_bm, shift=opts.rs_shift)
                 gp = imp.get("gp")
                 if gp:
                     tab_tuning, gp_strings, auto_tuning = _gp_tuning(gp, tab_tuning, auto_tuning, res, guitar=lead)
@@ -3077,7 +3113,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
 
     if opts.gp_export and (out / "bass.gp5").is_file():   # all the parts + the lyrics in one Guitar Pro file
         report(0.9975, "tab", "Guitar Pro with all the parts and the lyrics…")
-        res.warnings.extend(_sibling("gptracks").write_all(out, opts.rs_shift))
+        res.warnings.extend(_sibling("gptracks").write_all(out, opts.rs_shift, rhythm_from=opts.rhythm_notes_from))
 
     if opts.dlc_project and (res.rsxml or res.lyrics):
         report(0.998, "project", "Writing the DLC Builder project…")
@@ -3797,7 +3833,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:  # noqa: BLE001
                 print(f"warning: rhythm XML not written: {e}")
         if _truthy(args.gp_export) and (folder / "bass.gp5").is_file():
-            for line in _sibling("gptracks").write_all(folder, shift or 0.0):
+            for line in _sibling("gptracks").write_all(folder, shift or 0.0, rhythm_from=args.rhythm_notes_from):
                 print(line)
         project()
         return 0

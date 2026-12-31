@@ -643,10 +643,15 @@ def same_bars(root: ET.Element, beat_map, meter: int = 4):
     """(tab beat times, XML beat times) when the tab has this song's bars — as many 4/4 bars as the
     XML beat map, each about as long (the tool's own Guitar Pro files: bass.gp5, guitar_rhythm.gp5,
     song_tracks.gp5, written on these bars) — else None."""
+    eb = [(float(e.get("time")), int(e.get("measure", -1))) for e in root.iter("ebeat")]
+    return same_bars_list(eb, beat_map, meter)
+
+
+def same_bars_list(eb, beat_map, meter: int = 4):
+    """:func:`same_bars` from the tab's beats [(time, measure number or -1)]."""
     import gpexport as gx
     beat_t, downs = gx.bar_grid(beat_map, meter)
     bars = [i for i, _m in sorted(downs.items(), key=lambda kv: kv[1])]
-    eb = [(float(e.get("time")), int(e.get("measure", -1))) for e in root.iter("ebeat")]
     starts = [k for k, (_t, m) in enumerate(eb) if m >= 0]
     if not bars or len(starts) != len(bars):
         return None

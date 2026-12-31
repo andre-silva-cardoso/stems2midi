@@ -1177,7 +1177,14 @@ bass):
 stems2midi.bat "<song>_stems" --gp-examples song_tracks.examples.gp5
 ```
 
-A track named vocals / voz / lyrics is never taken for a guitar.
+A track named vocals / voz / lyrics is never taken for a guitar. Each sung
+line is also a text over the first beat of its bar on the rhythm guitar (or
+the bass): TuxGuitar shows a track's lyrics only with that track selected.
+After a run that took in a tab (`--gp`, `--gp-examples`,
+`--rhythm-notes-from`), song_tracks.gp5 has that tab's rhythm. A
+song_tracks(.examples).gp5 you changed is kept: the new one is
+"… (new).gp5". A tab written on the song's bars is taken in beat for beat for
+the bass and the lead too (no lining up by ear).
 
 ## The transcription in Guitar Pro (`gpexport.py`)
 

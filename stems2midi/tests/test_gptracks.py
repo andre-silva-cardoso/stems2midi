@@ -75,3 +75,31 @@ def test_examples_and_back(tmp_path):
 
 def test_vocal_track_is_not_a_guitar():
     assert gt.is_vocal_name("Vocals (lyrics)") and gt.is_vocal_name("Voz") and not gt.is_vocal_name("Rhythm")
+
+
+def test_your_edits_are_kept_and_lines_shown(tmp_path):
+    f = _folder(tmp_path)
+    lines = gt.write_all(f, 0.0)
+    assert any("All parts together" in x for x in lines)
+    s = gp.parse(str(f / gt.TRACKS))
+    texts = [b.text for m in s.tracks[0].measures for b in m.voices[0].beats if b.text]
+    assert texts == ["Hello world"]                                    # the sung line over the bass
+    s.tracks[0].measures[0].voices[0].beats[0].notes[0].value = 7     # you fix something
+    gp.write(s, str(f / gt.TRACKS))
+    lines = gt.write_all(f, 0.0)
+    assert (f / "song_tracks (new).gp5").is_file() and any("kept" in x for x in lines)
+    assert gp.parse(str(f / gt.TRACKS)).tracks[0].measures[0].voices[0].beats[0].notes[0].value == 7
+
+
+def test_bass_tab_on_the_songs_bars_comes_back_beat_for_beat(tmp_path):
+    import numpy as np
+    import stems2midi as s2m
+    f = _folder(tmp_path)
+    pl = json.loads((f / "bass.notes.json").read_text(encoding="utf-8"))
+    bm = rx.beat_map_for(pl)
+    notes, info = s2m.notes_from_file(f / "bass.gp5", np.zeros(22050 * 33, np.float32), 22050, beat_map=bm)
+    assert info["method"] == "bars"
+    want = sorted(n["t"] for n in pl["notes"] if n["t"] >= bm[0][0] + 1.5)        # from bar 1 on (bass.gp5 starts there)
+    got = sorted(n.start for n in notes)
+    assert len(got) == len(want)
+    assert max(abs(a - b) for a, b in zip(got, want)) < 0.04             # within the 1/16 rounding of bass.gp5
