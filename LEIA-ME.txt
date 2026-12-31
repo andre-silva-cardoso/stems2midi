@@ -175,6 +175,16 @@ MEDIR CONTRA CHARTS DE OUTROS CHARTERS (dataset.bat)
   chart = "manifest only": escolha as que interessam e importe-as ("Import PSARC") para medir. --where: picked, fingered, slap, repeats, ou parte do nome do
   charter / música. Para partilhar os resultados copie a pasta sem os .flac.
 
+CÓPIA PARA MAC (macpack.bat)
+• Depois de o DLC Builder criar o pacote Mac (…_m.psarc), faz uma cópia com:
+  - o App ID de uma música que comprou (por omissão 221680; mac_appid = … no stems2midi.ini
+    ou --appid …);
+  - nome curto, sem espaços, acentos ou sinais (até 10 + 10 letras de banda e música):
+    Xutos & Pontapés – Circo de Feras Acústico → XutosPonta-CirFerAcus_m.psarc
+    macpack.bat "<música>_stems"                  (todos os *_m.psarc da pasta)
+    macpack.bat musica_m.psarc --out "D:\Mac CDLC"  (ou mac_out = … no stems2midi.ini)
+  O resto do pacote fica igual (só muda o App ID). Substitui o passo do RsConvertGui.
+
 PREFERÊNCIAS (stems2midi.ini)
 • O instalador cria %APPDATA%\stems2midi\stems2midi.ini com:
     lead_silence = <segundos>   silêncio que o EOF põe no início do guitar.ogg (o XML é deslocado)

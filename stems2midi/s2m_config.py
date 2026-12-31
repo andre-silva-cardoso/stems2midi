@@ -25,6 +25,8 @@ Example::
     feedpak = yes            ; write Artist - Title.feedpak (FeedBack's own package, with the stems)
     feedpak_dir = D:\\FeedBack\\dlc   ; also copy the .feedpak there (FeedBack's songs folder)
     cents_min = 15           ; recording off A440 by this many cents → centOffset (15 ≈ A444 / A436)
+    mac_appid = 221680       ; macpack.bat: App ID written into the Mac copies (one you own)
+    mac_out = D:\\Mac CDLC   ; macpack.bat: where the Mac copies go (default: next to the package)
     fewer_open = no          ; fretting: fretted notes over open strings (charter style)
 
     [feedback]

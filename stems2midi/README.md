@@ -1244,6 +1244,30 @@ mutagen installed) — e.g. `Plutonio_Meu_Deus.mp3` tagged artist *Plutonio*.
 Album and year come from the tags when the name has none. A cover embedded in an
 MP3 is saved as `cover.jpg` (before any web lookup).
 
+## Mac copies of your CDLC (`macpack.py`)
+
+DLC Builder builds the Mac package (`…_m.psarc`); on the Mac the game wants an
+App ID you own and copes badly with long / unusual file names. `macpack.bat`
+writes a copy with:
+
+* the App ID set (`appid.appid` inside): `--appid`, or `mac_appid` in
+  `stems2midi.ini`, default **221680**;
+* a short name: artist and title in up to 10 + 10 letters, no spaces, accents
+  or signs — `Xutos & Pontapés – Circo de Feras Acústico` →
+  `XutosPonta-CirFerAcus_m.psarc` (small words such as *de*, *the* dropped when
+  it doesn't fit, each word cut to its share of the 10 letters).
+
+```bat
+macpack.bat "<song>_stems"                          :: every *_m.psarc in the folder
+macpack.bat song_m.psarc --appid 248750 --out "D:\Mac CDLC"
+```
+
+Everything else in the package is copied byte for byte (on Circo de Feras the
+copy differs from DLC Builder's in the 4 bytes of the App ID only). `mac_out`
+in the ini sets the folder for the copies. Pure Python (the package's table of
+contents is decrypted / encrypted here); for your own CDLC — PC packages
+(`_p`) are refused, they hold PC data.
+
 ## Rocksmith XML (`rsexport.py`)
 
 Every transcription with a bass tab also writes **`bass_RS2.xml`**, a Rocksmith
