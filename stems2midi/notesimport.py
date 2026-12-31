@@ -36,6 +36,7 @@ when the file's length says so.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from pathlib import Path
 
@@ -200,7 +201,8 @@ def pick_guitar_track(tracks: list[dict]) -> dict:
     """The lead guitar track: a 6–8-string, non-bass, non-drum track with notes;
     "lead"/"solo" in the name first, then "guitar", then the first one."""
     cand = [t for t in tracks if t["notes"] and not t["is_bass"] and not t.get("drums")
-            and 6 <= int(t.get("strings") or 0) <= 8 and not _is_bass_name(t["name"])]
+            and 6 <= int(t.get("strings") or 0) <= 8 and not _is_bass_name(t["name"])
+            and not re.search(r"vocal|voz|voice|lyric|letra|canto|singer", t["name"], re.I)]
     if not cand:
         raise ValueError("no guitar track found (tracks: " + ", ".join(
             f"{t['index'] + 1} {t['name']}" for t in tracks) + ") — choose one with --lead-track")

@@ -334,7 +334,7 @@ def build(beat_map, chords: list[tuple[float, str]], strum: list[str], meta: dic
 
 
 def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | None = None,
-        out: Path | None = None) -> dict:
+        out: Path | None = None, together: bool = True) -> dict:
     import guitarpro as gp
     import soundfile as sf
     import stems2midi as s2m
@@ -408,14 +408,13 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
                  {"title": pl.get("title", ""), "artist": pl.get("artist", "")}, quiet=quiet)
     out = out or folder / "guitar_rhythm.gp5"
     gp.write(song, str(out))
-    together, note = None, ""
-    try:
-        together, note = write_together(folder, song)
-    except Exception as e:  # noqa: BLE001 — an extra
-        note = f"song_tracks.gp5 not written: {e}"
+    lines = []
+    if together:                # bass + rhythm (+ lead) + vocals with the lyrics, and one example of each part
+        import gptracks
+        lines = gptracks.write_all(folder, shift, song)
     return {"file": str(out), "chords": names, "changes": len(timeline), "strum": "".join(strum),
             "chords_txt": str(chords_txt), "from_file": bool(timed), "shift": shift,
-            "timeline": timeline, "bass_roots": bool(bass_notes), "together": together, "note": note}
+            "timeline": timeline, "bass_roots": bool(bass_notes), "tracks_lines": lines}
 
 
 CHORDS_TXT = "chords.txt"
@@ -503,8 +502,6 @@ def summary(r: dict) -> str:
             ", following the bass" if r.get("bass_roots") else "")
          + f"; list in {Path(r.get('chords_txt') or CHORDS_TXT).name}), strumming {r['strum']} → "
          + Path(r["file"]).name)
-    if r.get("together"):
-        s += f"; {Path(r['together']).name}{r.get('note', '')} to fix the chords next to the bass"
     return s + "."
 
 
@@ -532,35 +529,6 @@ def merge_tracks(base, extras: list) -> list[str]:
     return skipped
 
 
-def write_together(folder: Path, rhythm_song) -> tuple[str | None, str]:
-    """``song_tracks.gp5``: the folder's bass.gp5 (with its part markers) + this rhythm guitar (+ the
-    lead, guitar.gp5) in one file, bar for bar — to fix the chords against the bass in Guitar Pro and
-    bring everything back with ``--gp song_tracks.gp5`` (or only the rhythm: ``--rhythm-notes-from``)."""
-    import guitarpro as gp
-    bass = folder / "bass.gp5"
-    if not bass.is_file():
-        return None, ""
-    base = gp.parse(str(bass))
-    base.tracks = base.tracks[:1]
-    extras = [gp.parse(str(_tmp_write(rhythm_song, folder)))]
-    lead = folder / "guitar.gp5"
-    if lead.is_file():
-        extras.append(gp.parse(str(lead)))
-    skipped = merge_tracks(base, extras)
-    out = folder / TOGETHER
-    gp.write(base, str(out))
-    (folder / ".rhythm_tmp.gp5").unlink(missing_ok=True)
-    return str(out), " (tracks: " + ", ".join(t.name for t in base.tracks) + ")" \
-        + (("; left out: " + ", ".join(skipped)) if skipped else "")
-
-
-def _tmp_write(song, folder: Path) -> Path:
-    import guitarpro as gp
-    p = folder / ".rhythm_tmp.gp5"
-    gp.write(song, str(p))
-    return p
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", help="a result folder (<song>_stems) with guitar.wav / guitar.flac")
@@ -582,12 +550,8 @@ def main(argv=None) -> int:
     print("  " + "  ".join(f"{int((t + r['shift']) // 60)}:{(t + r['shift']) % 60:04.1f} {c}" for t, c in r["timeline"]))
     print(f"(times as in the XML / EOF; the list with bar numbers: {r['chords_txt']})")
     print(f"Guitar Pro: {r['file']}")
-    if r.get("together"):
-        print(f"All parts together: {r['together']}{r['note']} "
-              "— fix the chords against the bass in Guitar Pro, then: stems2midi.bat <folder> "
-              f"--rhythm-notes-from {TOGETHER}")
-    elif r.get("note"):
-        print(r["note"])
+    for line in r.get("tracks_lines") or []:
+        print(line)
     if r.get("bass_roots"):
         print("Chord changes: every beat, following the bass's root notes (bass.notes.json).")
     return 0

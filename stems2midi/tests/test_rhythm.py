@@ -91,7 +91,8 @@ def test_song_tracks_has_bass_and_rhythm(tmp_path):
     r1.tracks[0].name = "Bass"
     gp.write(r1, str(tmp_path / "bass.gp5"))
     r2 = rhythm.build(beat_map, [(0.0, "C")], rhythm.parse_strum("D.U.D.U.D.U.D.U."))
-    out, note = rhythm.write_together(tmp_path, r2)
+    import gptracks
+    out, note = gptracks.song_tracks(tmp_path, 0.0, r2)
     s = gp.parse(out)
     assert [t.name for t in s.tracks] == ["Bass", "Rhythm guitar"] and len(s.tracks[1].measures) == len(s.tracks[0].measures)
     assert "Rhythm guitar" in note

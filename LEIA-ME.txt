@@ -297,6 +297,16 @@ SEPARADOR BS-RoFormer (melhor stem do baixo)
   e não mostra progresso durante a separação. Para o tornar o modelo por omissão:
   "model = roformer" no stems2midi.ini.
 
+GUITAR PRO COM TODAS AS PARTES E A LETRA (song_tracks.gp5)
+• Sempre que há bass.gp5, também:
+  - song_tracks.gp5: baixo + guitarra ritmo + lead + "Vocals (lyrics)" com a letra alinhada
+    (uma nota por sílaba, à altura cantada, a sílaba por baixo), nos compassos do XML / EOF;
+  - song_tracks.examples.gp5: um exemplo de cada parte (riff, verso, refrão…) com todas as
+    pistas — corrija cada parte uma vez;
+  - a música inteira de volta a partir dos exemplos (cada parte onde é tocada; letra e
+    andamento da música mantidos) e importada como --gp:
+      stems2midi.bat "<música>_stems" --gp-examples song_tracks.examples.gp5
+
 GUITAR PRO DA TRANSCRIÇÃO (bass.gp5 e bass.examples.gp5)
 • Cada transcrição escreve também:
     bass.gp5           a música toda, com os compassos iguais aos do XML / EOF (com o silêncio

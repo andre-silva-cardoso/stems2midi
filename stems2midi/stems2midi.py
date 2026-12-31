@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.0.9"
+__version__ = "2.1.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -3059,7 +3059,7 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     if opts.rhythm and not rhythm_src:  # a strummed draft from the guitar stem: chords + strumming
         report(0.996, "rhythm", "Finding the rhythm guitar's chords and strumming…")
         try:
-            rd = _sibling("rhythm").run(out, opts.chords, opts.strum, opts.rs_shift)
+            rd = _sibling("rhythm").run(out, opts.chords, opts.strum, opts.rs_shift, together=False)
             rhythm_src = rd["file"]
             res.warnings.append(_sibling("rhythm").summary(rd))
         except Exception as e:  # noqa: BLE001
@@ -3074,6 +3074,10 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
             res.warnings.append(rim.report_line(rrep))
         except Exception as e:  # noqa: BLE001 — never fail the job over the extra arrangement
             res.warnings.append(f"Rhythm XML not written: {e}")
+
+    if opts.gp_export and (out / "bass.gp5").is_file():   # all the parts + the lyrics in one Guitar Pro file
+        report(0.9975, "tab", "Guitar Pro with all the parts and the lyrics…")
+        res.warnings.extend(_sibling("gptracks").write_all(out, opts.rs_shift))
 
     if opts.dlc_project and (res.rsxml or res.lyrics):
         report(0.998, "project", "Writing the DLC Builder project…")
@@ -3297,6 +3301,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="base tone of the Rhythm arrangement in the DLC Builder project: acoustic (this tool's "
                         "acoustic-guitar tone), a tone of DLC Builder's tone collection, or one of another "
                         "project, e.g. \"…\\Bitch.rs2dlc:AC\" (ini: rhythm_tone)")
+    p.add_argument("--gp-examples", metavar="EXAMPLES.gp5",
+                   help="on a result folder: the whole song from ONE example of each part (song_tracks.examples."
+                        "gp5, all tracks, a marker at each part) → song_tracks.full.gp5, then taken in like --gp")
     p.add_argument("--gp", metavar="FILE.gp5",
                    help="ONE Guitar Pro tab for everything it has: the bass track (= --notes-from), the lead "
                         "guitar (= --lead-notes-from) and the rhythm guitar (= --rhythm-notes-from); tracks by "
@@ -3440,6 +3447,17 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().error("--only: times '2:50-5:15' or bar numbers '40-90'")
     reuse_beats = None
     reuse_downs = None
+    if args.gp_examples:               # the song from one example of each part (song_tracks.examples.gp5)
+        if not src.is_dir():
+            build_parser().error("--gp-examples: run it on the song's result folder (<song>_stems)")
+        if not Path(args.gp_examples).is_file():
+            build_parser().error(f"--gp-examples: no file {args.gp_examples}")
+        try:
+            full, note = _sibling("gptracks").expand(src, args.gp_examples)
+        except ValueError as e:
+            build_parser().error(f"--gp-examples: {e}")
+        print(f"{full.name}: {note} — taken in like --gp")
+        args.gp = str(full)
     if args.gp:                        # one tab for bass, lead and rhythm
         if not Path(args.gp).is_file():
             build_parser().error(f"--gp: no file {args.gp}")
@@ -3764,7 +3782,7 @@ def main(argv: list[str] | None = None) -> int:
         rhythm_src = args.rhythm_notes_from
         if _truthy(args.rhythm) and not rhythm_src:
             try:
-                rd = _sibling("rhythm").run(folder, args.chords, args.strum, shift or 0.0)
+                rd = _sibling("rhythm").run(folder, args.chords, args.strum, shift or 0.0, together=False)
                 rhythm_src = rd["file"]
                 print(_sibling("rhythm").summary(rd))
             except Exception as e:  # noqa: BLE001
@@ -3778,6 +3796,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Rocksmith XML (rhythm): {rpath}")
             except Exception as e:  # noqa: BLE001
                 print(f"warning: rhythm XML not written: {e}")
+        if _truthy(args.gp_export) and (folder / "bass.gp5").is_file():
+            for line in _sibling("gptracks").write_all(folder, shift or 0.0):
+                print(line)
         project()
         return 0
 

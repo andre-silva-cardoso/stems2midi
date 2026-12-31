@@ -98,8 +98,10 @@ def chord_share(xml_text: str) -> float:
 
 def guitar_tracks(path: str | Path) -> list[dict]:
     ni = _ni()
+    import gptracks
     return [t for t in ni.gp_tracks(path) if t["notes"] and not t["is_bass"] and not t.get("drums")
-            and 6 <= int(t.get("strings") or 0) <= 8 and not ni._is_bass_name(t["name"])]
+            and 6 <= int(t.get("strings") or 0) <= 8 and not ni._is_bass_name(t["name"])
+            and not gptracks.is_vocal_name(t["name"])]
 
 
 def split_guitars(path: str | Path, rhythm_track=None, lead_track=None) -> tuple[dict | None, dict | None]:

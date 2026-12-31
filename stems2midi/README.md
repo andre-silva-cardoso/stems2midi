@@ -1139,6 +1139,30 @@ found in the verse / chorus order of the chord sheets; the strumming read as
 `D..U..D..U..DU.U`. Next: chord changes from the lyrics (the chord over a
 syllable), a Rocksmith Rhythm arrangement.
 
+## All the parts and the lyrics in Guitar Pro (`gptracks.py`)
+
+Whenever a run writes `bass.gp5`, it also writes (when there is more than the
+bass):
+
+* `song_tracks.gp5` — bass (with the part markers), rhythm guitar
+  (`guitar_rhythm.gp5`), lead (`guitar.gp5`) and **Vocals (lyrics)**: one note
+  per syllable of `vocals.lyrics.json`, at the 1/16 nearest to where it is sung,
+  at the sung pitch, with the syllable as Guitar Pro lyrics under it — all on the
+  XML / EOF bars;
+* `song_tracks.examples.gp5` — one example of each part (riff, verse, chorus…,
+  a marker at each) with all the tracks: write / fix each part once;
+* `--gp-examples song_tracks.examples.gp5` (on the result folder): the whole song
+  back from the examples — each part's bars wherever it is played (a longer
+  occurrence repeats the example; the vocals / lyrics and each bar's tempo stay
+  the song's) → `song_tracks.full.gp5`, then taken in like `--gp` (bass,
+  rhythm; the lead in its own run).
+
+```bat
+stems2midi.bat "<song>_stems" --gp-examples song_tracks.examples.gp5
+```
+
+A track named vocals / voz / lyrics is never taken for a guitar.
+
 ## The transcription in Guitar Pro (`gpexport.py`)
 
 Every transcription also writes **`bass.gp5`** — the whole song on the XML's

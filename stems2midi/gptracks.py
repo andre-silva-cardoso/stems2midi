@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""gptracks — the song's parts together in Guitar Pro, with the lyrics.
+
+* ``song_tracks.gp5`` — bass (bass.gp5, with its part markers), rhythm guitar
+  (guitar_rhythm.gp5), lead (guitar.gp5) and the vocals with the **lyrics**
+  lined up (vocals.lyrics.json): one note per syllable, at the 1/16 nearest to
+  where it is sung, at the sung pitch, the syllable under it. All on the XML /
+  EOF bars.
+* ``song_tracks.examples.gp5`` — one example of each part (riff, verse,
+  chorus…, a marker at each) with all the tracks: write / fix the parts once.
+* ``--gp-examples song_tracks.examples.gp5`` (stems2midi, on a result folder)
+  — the whole song again from the examples: each part's bars copied wherever
+  the part is played (a longer occurrence repeats the example), the vocals and
+  lyrics kept from the song, the tempo of each bar kept → ``song_tracks.full.gp5``,
+  then taken in like ``--gp`` (bass and rhythm; the lead in its own run).
+
+    gptracks.py "<song>_stems"                              song_tracks(.examples).gp5
+    gptracks.py "<song>_stems" --expand song_tracks.examples.gp5
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+TRACKS = "song_tracks.gp5"
+EXAMPLES = "song_tracks.examples.gp5"
+FULL = "song_tracks.full.gp5"
+VOCALS = "Vocals (lyrics)"
+VOCAL_WORDS = ("vocal", "voz", "voice", "lyric", "letra", "canto", "singer")
+GUITAR_STD = [64, 59, 55, 50, 45, 40]          # GP string 1 (high E) … 6
+
+
+def is_vocal_name(name: str) -> bool:
+    low = str(name or "").lower()
+    return any(w in low for w in VOCAL_WORDS)
+
+
+def _payload(folder: Path) -> dict:
+    for nj in ("bass.notes.json", "guitar.notes.json"):
+        try:
+            return json.loads((folder / nj).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def _shift(folder: Path, shift: float | None) -> float:
+    if shift is not None:
+        return float(shift)
+    try:
+        import stems2midi as s2m
+        return float(s2m._sibling("marks").folder_shift(folder, 0.0))
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+# ── vocals + lyrics ────────────────────────────────────────────────────────────
+
+def _string_fret(m: int) -> tuple[int, int]:
+    while m < GUITAR_STD[-1]:
+        m += 12
+    while m > GUITAR_STD[0] + 20:
+        m -= 12
+    for k, o in enumerate(GUITAR_STD):           # the highest string that has it within 12 frets
+        if 0 <= m - o <= 12:
+            return k + 1, m - o
+    return 1, max(0, m - GUITAR_STD[0])
+
+
+def lyric_text(sylls: list[dict]) -> str:
+    """GP lyrics: words split by spaces, a word's syllables by '-' (one syllable per note)."""
+    out = ""
+    for k, s in enumerate(sylls):
+        txt = re.sub(r"[\s\-]+", "", str(s.get("text", ""))) or "_"
+        if k and not s.get("first", True):
+            out += "-" + txt
+        else:
+            out += (" " if out else "") + txt
+    return out
+
+
+def vocal_track(base, sylls: list[dict], beat_map, shift: float, meter: int = 4):
+    """A track on ``base``'s bars with one note per syllable (song time ``t`` → XML time + ``shift``),
+    and the lyrics bound to it. Returns (track, syllables placed)."""
+    import guitarpro as gp
+    import gpexport as gx
+    beat_t, downs = gx.bar_grid(beat_map, meter)
+    bar_beat = {b: i for i, b in downs.items()}
+    n_bars = len(base.measureHeaders)
+    idx = np.arange(len(beat_t), dtype=float)
+    step = float(beat_t[-1] - beat_t[-2]) if len(beat_t) > 1 else 0.5
+
+    def pos16(t):              # XML time → absolute 1/16 counted from the first bar's first beat
+        p = float(np.interp(t, beat_t, idx)) if t <= beat_t[-1] else len(beat_t) - 1 + (t - beat_t[-1]) / step
+        return int(round((p - bar_beat.get(1, 0)) * 4))
+    events = []
+    last = -1
+    for s in sorted(sylls, key=lambda x: x["t"]):
+        a = max(pos16(s["t"] + shift), last + 1)
+        if a < 0 or a // (meter * 4) >= n_bars:
+            continue
+        e = max(a + 1, pos16(float(s.get("end", s["t"] + 0.2)) + shift))
+        events.append([a, e, s])
+        last = a
+    for k in range(len(events) - 1):
+        events[k][1] = min(events[k][1], events[k + 1][0])
+    track = gp.Track(base, number=len(base.tracks) + 1, name=VOCALS)
+    track.strings = [gp.GuitarString(number=i + 1, value=v) for i, v in enumerate(GUITAR_STD)]
+    track.channel.instrument = 53                       # voice oohs
+    ch = 2 * len(base.tracks)
+    ch = ch if ch < 9 else ch + 2
+    track.channel.channel, track.channel.effectChannel = ch, ch + 1
+    track.measures = []
+    bar16 = meter * 4
+    by_bar: dict[int, list] = {}
+    for a, e, s in events:
+        by_bar.setdefault(a // bar16, []).append((a % bar16, min(e - a, bar16 - a % bar16), s))
+    placed = []
+    for k, header in enumerate(base.measureHeaders):
+        m = gp.Measure(track, header)
+        track.measures.append(m)
+        voice = m.voices[0]
+        pos = 0
+        for s16, l16, s in by_bar.get(k, []):
+            if s16 > pos:
+                _rests(voice, header, pos, s16 - pos)
+            ln = max(v for v in gx.SIXTEENTHS if v <= max(1, l16))
+            value, dotted = gx.SIXTEENTHS[ln]
+            beat = gp.Beat(voice, duration=gp.Duration(value=value, isDotted=dotted),
+                           start=header.start + s16 * gx.TICKS // 4, status=gp.BeatStatus.normal)
+            string, fret = _string_fret(int(s.get("pitch") or 60))
+            beat.notes.append(gp.Note(beat, value=fret, string=string, type=gp.NoteType.normal))
+            voice.beats.append(beat)
+            placed.append(s)
+            pos = s16 + ln
+        if pos < bar16:
+            _rests(voice, header, pos, bar16 - pos)
+    base.tracks.append(track)
+    base.lyrics = gp.Lyrics(trackChoice=track.number,
+                            lines=[gp.LyricLine(startingMeasure=1, lyrics=lyric_text(placed))]
+                            + [gp.LyricLine() for _ in range(gp.Lyrics.maxLineCount - 1)])
+    return track, len(placed)
+
+
+def _rests(voice, header, s16: int, l16: int) -> None:
+    import guitarpro as gp
+    import gpexport as gx
+    pos = s16
+    for v in gx._split(l16):
+        value, dotted = gx.SIXTEENTHS[v]
+        voice.beats.append(gp.Beat(voice, duration=gp.Duration(value=value, isDotted=dotted),
+                                   start=header.start + pos * gx.TICKS // 4, status=gp.BeatStatus.rest))
+        pos += v
+
+
+# ── all the tracks in one file ─────────────────────────────────────────────────
+
+def song_tracks(folder: str | Path, shift: float | None = None, rhythm_song=None) -> tuple[Path | None, str]:
+    """song_tracks.gp5 in ``folder``: bass.gp5 + rhythm + lead + vocals with lyrics (what there is).
+    Returns (path or None, a note)."""
+    import guitarpro as gp
+    import rhythm as rh
+    import rsexport as rx
+    folder = Path(folder)
+    bass = folder / "bass.gp5"
+    if not bass.is_file():
+        return None, ""
+    shift = _shift(folder, shift)
+    base = gp.parse(str(bass))
+    base.tracks = base.tracks[:1]
+    extras = []
+    if rhythm_song is not None:
+        tmp = folder / ".rhythm_tmp.gp5"
+        gp.write(rhythm_song, str(tmp))
+        extras.append(gp.parse(str(tmp)))
+        tmp.unlink(missing_ok=True)
+    elif (folder / "guitar_rhythm.gp5").is_file():
+        extras.append(gp.parse(str(folder / "guitar_rhythm.gp5")))
+    if (folder / "guitar.gp5").is_file():
+        extras.append(gp.parse(str(folder / "guitar.gp5")))
+    skipped = rh.merge_tracks(base, extras)
+    lyr = folder / "vocals.lyrics.json"
+    n_syl = 0
+    if lyr.is_file():
+        try:
+            sylls = json.loads(lyr.read_text(encoding="utf-8")).get("syllables") or []
+            pl = _payload(folder)
+            if sylls and pl.get("beats"):
+                _t, n_syl = vocal_track(base, sylls, rx.beat_map_for(pl, shift=shift), shift)
+        except (OSError, ValueError) as e:
+            skipped.append(f"lyrics ({e})")
+    if len(base.tracks) < 2:
+        return None, ""
+    out = folder / TRACKS
+    gp.write(base, str(out))
+    note = " (tracks: " + ", ".join(t.name for t in base.tracks) + ")"
+    if n_syl:
+        note += f", {n_syl} syllables of the lyrics under the vocals"
+    if skipped:
+        note += "; left out: " + ", ".join(skipped)
+    return out, note
+
+
+# ── one example of each part, all the tracks ──────────────────────────────────
+
+def _bar_no(checked):
+    def f(i):
+        return checked[i]["bar"] if 0 <= i < len(checked) and "bar" in checked[i] else None
+    return f
+
+
+def structure(folder: Path) -> tuple[list[dict], list[dict]]:
+    """(the song's part occurrences, one example per part) as bar numbers (XML / EOF / GP):
+    [{name, number, letter, bars}], [{name, letter, bars}]."""
+    import structure as st
+    pl = _payload(folder)
+    segs, checked = pl.get("parts_auto") or [], pl.get("review") or []
+    if not segs or not checked:
+        return [], []
+    no = _bar_no(checked)
+    occ = [{"name": s["name"], "number": s.get("number", 1), "letter": s["letter"],
+            "bars": [no(i) for i in range(s["b0"], s["b1"]) if no(i) is not None]} for s in segs]
+    ex = [{"name": e["name"], "letter": e["letter"],
+           "bars": [no(i) for i in range(e["b0"], e["b1"]) if no(i) is not None]}
+          for e in st.example_bars(segs, checked)]
+    return [o for o in occ if o["bars"]], [e for e in ex if e["bars"]]
+
+
+def _copy_voices(src_m, dst_m, src_track, dst_track, src_song, dst_song):
+    memo = {id(src_m): dst_m, id(src_m.header): dst_m.header, id(src_track): dst_track, id(src_song): dst_song}
+    voices = copy.deepcopy(src_m.voices, memo)
+    delta = dst_m.header.start - src_m.header.start
+    for v in voices:
+        v.measure = dst_m
+        for b in v.beats:
+            b.start = (b.start or 0) + delta
+    dst_m.voices = voices
+
+
+def _tempo_of_bars(song) -> list[int]:
+    out, cur = [], int(song.tempo or 120)
+    for k in range(len(song.measureHeaders)):
+        for t in song.tracks:
+            for b in t.measures[k].voices[0].beats[:1]:
+                mt = b.effect.mixTableChange
+                if mt is not None and mt.tempo is not None and mt.tempo.value and mt.tempo.value > 0:
+                    cur = int(mt.tempo.value)
+        out.append(cur)
+    return out
+
+
+def _set_tempos(song, tempos: list[int]) -> None:
+    import guitarpro as gp
+    for t in song.tracks:
+        for m in t.measures:
+            for v in m.voices:
+                for b in v.beats:
+                    mt = b.effect.mixTableChange
+                    if mt is not None and mt.tempo is not None:
+                        mt.tempo = None
+    song.tempo = tempos[0] if tempos else song.tempo
+    last = song.tempo
+    for k, tp in enumerate(tempos):
+        if k and tp != last:
+            beats = song.tracks[0].measures[k].voices[0].beats
+            if beats:
+                beats[0].effect.mixTableChange = gp.MixTableChange(tempo=gp.MixTableItem(value=tp, duration=0))
+        last = tp
+
+
+def examples(folder: str | Path) -> tuple[Path | None, str]:
+    """song_tracks.examples.gp5: the bars of one example of each part, from song_tracks.gp5, each
+    starting at a marker with the part's name."""
+    import guitarpro as gp
+    folder = Path(folder)
+    full = folder / TRACKS
+    _occ, ex = structure(folder)
+    if not full.is_file() or not ex:
+        return None, ""
+    src = gp.parse(str(full))
+    dst = gp.parse(str(full))                  # same tracks / channels; bars replaced below
+    tempos_src = _tempo_of_bars(src)
+    picks = [(e["name"], b) for e in ex for b in e["bars"] if 1 <= b <= len(src.measureHeaders)]
+    headers = []
+    start = src.measureHeaders[0].start
+    for k, (name, b) in enumerate(picks):
+        h0 = src.measureHeaders[b - 1]
+        h = copy.copy(h0)
+        h.number, h.start = k + 1, start
+        h.marker = gp.Marker(title=name) if k == 0 or picks[k - 1][0] != name else None
+        start += h0.length
+        headers.append(h)
+    dst.measureHeaders = headers
+    for ts, td in zip(src.tracks, dst.tracks):
+        td.measures = []
+        for (name, b), h in zip(picks, headers):
+            m = gp.Measure(td, h)
+            _copy_voices(ts.measures[b - 1], m, ts, td, src, dst)
+            td.measures.append(m)
+    _set_tempos(dst, [tempos_src[b - 1] for _n, b in picks])
+    dst.lyrics = gp.Lyrics()                   # the lyrics belong to the whole song
+    out = folder / EXAMPLES
+    gp.write(dst, str(out))
+    return out, " (" + ", ".join(f"{e['name']} {len(e['bars'])} bars" for e in ex) + ")"
+
+
+def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
+    """song_tracks.full.gp5: the song from the examples — each part's example bars wherever the part
+    is played (repeated to fill a longer occurrence), the rest of the song (lead-in, bars between
+    parts), the vocals / lyrics and each bar's tempo kept from song_tracks.gp5 (or bass.gp5)."""
+    import guitarpro as gp
+    folder = Path(folder)
+    occ, ex = structure(folder)
+    if not occ:
+        raise ValueError("no song parts in this folder's transcription (bass.notes.json: parts_auto) — "
+                         "run the song again with the review on")
+    base_path = folder / TRACKS if (folder / TRACKS).is_file() else folder / "bass.gp5"
+    if not base_path.is_file():
+        raise ValueError("no song_tracks.gp5 / bass.gp5 in the folder")
+    base = gp.parse(str(base_path))
+    exs = gp.parse(str(examples_gp))
+    tempos = _tempo_of_bars(base)
+    # the examples file's parts: a marker starts one; its bars run to the next marker
+    marks = [(k, (h.marker.title or "").strip()) for k, h in enumerate(exs.measureHeaders) if h.marker]
+    parts: dict[str, list[int]] = {}
+    for j, (k, name) in enumerate(marks):
+        end = marks[j + 1][0] if j + 1 < len(marks) else len(exs.measureHeaders)
+        parts[re.sub(r"\s+\d+$", "", re.sub(r"\s*\([A-Z]\)$", "", name)).lower()] = list(range(k, end))
+    by_letter = {e["letter"]: parts.get(e["name"].lower()) for e in ex}
+    missing = sorted({o["name"] for o in occ if not by_letter.get(o["letter"])})
+    names = {t.name: t for t in base.tracks}
+    for te in exs.tracks:
+        if is_vocal_name(te.name):
+            continue                           # the vocals / lyrics stay the song's own
+        tb = names.get(te.name)
+        if tb is None:                         # a track added in the examples: an empty one in the song
+            tb = gp.Track(base, number=len(base.tracks) + 1, name=te.name)
+            tb.strings = [gp.GuitarString(number=s.number, value=s.value) for s in te.strings]
+            tb.channel.instrument = te.channel.instrument
+            ch = 2 * len(base.tracks)
+            tb.channel.channel, tb.channel.effectChannel = (ch if ch < 9 else ch + 2), (ch if ch < 9 else ch + 2) + 1
+            tb.measures = [gp.Measure(tb, h) for h in base.measureHeaders]
+            for m in tb.measures:
+                _rests(m.voices[0], m.header, 0, 16)
+            base.tracks.append(tb)
+            names[te.name] = tb
+        for o in occ:
+            src_bars = by_letter.get(o["letter"])
+            if not src_bars:
+                continue
+            for j, b in enumerate(o["bars"]):
+                if 1 <= b <= len(base.measureHeaders):
+                    k = src_bars[j % len(src_bars)]
+                    _copy_voices(te.measures[k], tb.measures[b - 1], te, tb, exs, base)
+    _set_tempos(base, tempos)
+    out = folder / FULL
+    gp.write(base, str(out))
+    note = f"{len(occ)} part(s) filled from {Path(examples_gp).name}"
+    if missing:
+        note += "; no example for " + ", ".join(missing) + " (left as they were)"
+    return out, note
+
+
+def write_all(folder: str | Path, shift: float | None = None, rhythm_song=None) -> list[str]:
+    """song_tracks.gp5 + song_tracks.examples.gp5; lines for the log. Never raises."""
+    lines = []
+    try:
+        p, note = song_tracks(folder, shift, rhythm_song)
+        if p is not None:
+            lines.append(f"All parts together: {p.name}{note}")
+            q, n2 = examples(folder)
+            if q is not None:
+                lines.append(f"One example of each part, all tracks: {q.name}{n2} — fix them, then "
+                             f"stems2midi.bat <folder> --gp-examples {q.name}")
+    except Exception as e:  # noqa: BLE001 — an extra
+        lines.append(f"song_tracks.gp5 not written: {e}")
+    return lines
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("folder", help="a result folder (<song>_stems) with bass.gp5")
+    ap.add_argument("--expand", metavar="EXAMPLES.gp5", help="the whole song from an examples file → song_tracks.full.gp5")
+    ap.add_argument("--shift", type=float, default=None, help="EOF lead-in (default: from song_lead<N>s.ogg)")
+    a = ap.parse_args(argv)
+    if a.expand:
+        out, note = expand(a.folder, a.expand)
+        print(f"{out}: {note}")
+        return 0
+    for line in write_all(a.folder, a.shift):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

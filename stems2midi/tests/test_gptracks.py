@@ -1,0 +1,72 @@
+"""gptracks.py — all the parts + lyrics in one Guitar Pro file, one example per part, the song back
+from the examples."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+gp = pytest.importorskip("guitarpro")
+import gpexport as ge  # noqa: E402
+import gptracks as gt  # noqa: E402
+import rsexport as rx  # noqa: E402
+
+
+def _folder(tmp_path):
+    f = tmp_path / "Band - Song_stems"
+    f.mkdir()
+    beats = [i * 0.5 for i in range(65)]                         # 16 bars of 4/4 at 120 BPM
+    # the riff (bars 1-4 and 9-16) on A, the verse (5-8) on D: one note a beat
+    notes = [{"t": b, "d": 0.4, "m": 33 if not 16 <= i < 32 else 38, "s": 1 if not 16 <= i < 32 else 2, "f": 0}
+             for i, b in enumerate(beats[:-1])]
+    pl = {"beats": beats, "downbeats": beats[::4], "bpm": 120.0, "duration": 32.0, "notes": notes,
+          "tuning": {"strings": [28, 33, 38, 43]}, "title": "Song", "artist": "Band",
+          "parts_auto": [{"letter": "A", "b0": 0, "b1": 4, "bars": 4, "name": "riff", "number": 1},
+                         {"letter": "B", "b0": 4, "b1": 8, "bars": 4, "name": "verse", "number": 1},
+                         {"letter": "A", "b0": 8, "b1": 16, "bars": 8, "name": "riff", "number": 2}],
+          "review": [{"bar": k + 1, "p": 0.0} for k in range(16)]}
+    (f / "bass.notes.json").write_text(json.dumps(pl), encoding="utf-8")
+    bm = rx.beat_map_for(pl)
+    ge.export(f / "bass.gp5", pl, bm, markers={1: "riff 1 (A)", 5: "verse 1 (B)", 9: "riff 2 (A)"})
+    sylls = [{"text": t, "first": fi, "last": la, "t": 8.0 + k * 0.5, "end": 8.4 + k * 0.5, "pitch": 60 + k}
+             for k, (t, fi, la) in enumerate([("Hel", True, False), ("lo", False, True), ("world", True, True)])]
+    (f / "vocals.lyrics.json").write_text(json.dumps({"syllables": sylls}), encoding="utf-8")
+    return f
+
+
+def test_song_tracks_with_lyrics(tmp_path):
+    f = _folder(tmp_path)
+    out, note = gt.song_tracks(f, 0.0)
+    s = gp.parse(str(out))
+    assert [t.name for t in s.tracks] == ["Bass", gt.VOCALS] and "3 syllables" in note
+    assert s.lyrics.trackChoice == 2 and s.lyrics.lines[0].lyrics == "Hel-lo world"
+    voc = [b for m in s.tracks[1].measures for b in m.voices[0].beats if b.notes]
+    bm = rx.beat_map_for(json.loads((f / "bass.notes.json").read_text(encoding="utf-8")))
+    bar = sum(1 for t, m in bm if m > 0 and t <= 8.0 + 0.03)                   # the bar sung at 8.0 s
+    assert len(voc) == 3 and any(b.notes for b in s.tracks[1].measures[bar - 1].voices[0].beats)
+
+
+def test_examples_and_back(tmp_path):
+    f = _folder(tmp_path)
+    gt.song_tracks(f, 0.0)
+    ex, note = gt.examples(f)
+    e = gp.parse(str(ex))
+    assert [h.marker.title for h in e.measureHeaders if h.marker] == ["riff", "verse"]
+    assert len(e.measureHeaders) == 8 and "riff 4 bars" in note
+    # fix the riff in the examples: its first note on the 5th fret
+    first = e.tracks[0].measures[0].voices[0].beats[0].notes[0]
+    first.value = 5
+    gp.write(e, str(ex))
+    full, note = gt.expand(f, ex)
+    s = gp.parse(str(full))
+    assert len(s.measureHeaders) == 16 and "3 part(s)" in note
+    for bar in (1, 9, 13):                                   # riff 1 and both halves of riff 2
+        assert s.tracks[0].measures[bar - 1].voices[0].beats[0].notes[0].value == 5
+    assert s.tracks[0].measures[4].voices[0].beats[0].notes[0].value != 5      # the verse untouched
+    assert s.lyrics.lines[0].lyrics == "Hel-lo world"                        # vocals kept
+
+
+def test_vocal_track_is_not_a_guitar():
+    assert gt.is_vocal_name("Vocals (lyrics)") and gt.is_vocal_name("Voz") and not gt.is_vocal_name("Rhythm")
