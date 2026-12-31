@@ -1054,6 +1054,9 @@ up), muted strums (dead notes → fret-hand mutes), slides, palm mutes… Then:
   `highDensity`;
 * the bars, sections and phrases are the bass XML's (`bass_RS2.xml` in the
   folder), so all arrangements share one grid and the same parts;
+* a chord diagram's fingering with a barre over an open string (DLC Builder:
+  "barre over open strings") is cleared; every difficulty level of the tab is
+  cut to the same span (nothing in COUNT in any level);
 * DLC Builder's checks: strums where the guitar stem is silent (the tab
   going on past the recording) or after the song's end are left out; the first
   phrase (COUNT) is kept empty — the next part starts at the bar of the first
@@ -1162,7 +1165,8 @@ bass):
   at the sung pitch, with the syllable as Guitar Pro lyrics under it — all on the
   XML / EOF bars;
 * `song_tracks.examples.gp5` — one example of each part (riff, verse, chorus…,
-  a marker at each) with all the tracks: write / fix each part once;
+  a marker at each) with all the tracks and the words sung in those bars:
+  write / fix each part once;
 * `--gp-examples song_tracks.examples.gp5` (on the result folder): the whole song
   back from the examples — each part's bars wherever it is played (a longer
   occurrence repeats the example; the vocals / lyrics and each bar's tempo stay

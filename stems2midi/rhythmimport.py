@@ -274,6 +274,53 @@ def drop_silent(root: ET.Element, y: np.ndarray, sr: int, move: float, gate_db: 
 
 
 def fit_timeline(root: ET.Element) -> dict:
+    """See :func:`_fit_top`; then every other difficulty level the tab has (Guitar Pro → Rocksmith can
+    write several) is cut to the same span, so no level has notes in COUNT or after the ending."""
+    out = _fit_top(root)
+    top = _level(root)
+    pis = root.findall("phraseIterations/phraseIteration")
+    t1 = float(pis[1].get("time")) if len(pis) >= 2 else None
+    ng = [float(x.get("startTime")) for x in root.findall("sections/section")
+          if (x.get("name") or "").lower() == "noguitar"]
+    tn = ng[-1] if ng else None
+    for lv in root.iter("level"):
+        if lv is top:
+            continue
+        for e in _playable(lv):
+            t = float(e.get("time"))
+            if (t1 is not None and t < t1 - 0.001) or (tn is not None and t >= tn - 0.001):
+                _drop(lv, e)
+                out["dropped"] += 1
+        hs = lv.find("handShapes")
+        if hs is not None and t1 is not None:
+            for h in list(hs):
+                if float(h.get("startTime")) < t1 - 0.001:
+                    hs.remove(h)
+            hs.set("count", str(len(hs)))
+    return out
+
+
+def fix_barres(root: ET.Element) -> int:
+    """DLC Builder: "barre over open strings" — a finger laid over several strings with an open string
+    between them (a chord diagram's fingering that doesn't fit the shape played). Such fingerings are
+    cleared (Rocksmith then shows the shape without finger numbers). Returns how many."""
+    fixed = 0
+    for t in root.findall("chordTemplates/chordTemplate"):
+        fr = _frets(t)
+        fi = [int(t.get(f"finger{i}", -1)) for i in range(6)]
+        bad = False
+        for f in {x for x in fi if x > 0}:
+            on = [i for i, x in enumerate(fi) if x == f]
+            if len(on) >= 2 and any(fr[i] == 0 for i in range(min(on), max(on) + 1)):
+                bad = True
+        if bad:
+            for i in range(6):
+                t.set(f"finger{i}", "-1")
+            fixed += 1
+    return fixed
+
+
+def _fit_top(root: ET.Element) -> dict:
     """The phrases / sections borrowed from the bass around this arrangement's notes: the first phrase
     (COUNT) must be empty — the next one starts at the bar of the first strum — and the closing
     "noguitar" section / END phrase come after the last one (else what is left after them goes).
@@ -300,13 +347,17 @@ def fit_timeline(root: ET.Element) -> dict:
         t0, t1 = float(pis[0].get("time")), float(pis[1].get("time"))
         first = float(ev[0].get("time"))
         if first < t1 - 0.001:
-            cand = [d for d in downs if t0 + 0.05 < d <= first + 0.001] or \
-                   [b for b in beats if t0 + 0.05 < b <= first + 0.001]
-            if cand:
-                move(t1, cand[-1])
-                out["moved_start"] = round(cand[-1], 3)
+            # the part starts on the bar of the first strum; strums before the first bar after COUNT's
+            # start (the count-in itself) go
+            starts = [d for d in downs if t0 + 0.05 < d <= t1 + 0.001] or \
+                [b for b in beats if t0 + 0.05 < b <= t1 + 0.001] or [t1]
+            on = [d for d in starts if d <= first + 0.001]
+            new = on[-1] if on else starts[0]
+            if new < t1 - 0.001:
+                move(t1, new)
+                out["moved_start"] = round(new, 3)
             for e in ev:                                  # what still sits in COUNT goes
-                if float(e.get("time")) < (cand[-1] if cand else t1) - 0.001:
+                if float(e.get("time")) < new - 0.001:
                     _drop(lv, e)
                     out["dropped"] += 1
     ev = sorted(_playable(lv), key=lambda e: float(e.get("time")))
@@ -682,12 +733,13 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
     _set_text(root, "songLength", f"{ref_len or max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
     fit = fit_timeline(root)
     named = name_shapes(root)
+    barres = fix_barres(root)
     smaller = shape_strums(root, shapes)
     strum_sustains(root)            # after the smaller shapes: highDensity = the same shape as the strum before
     n_shapes = hand_shapes(root)
     bare = repeat_chords(root)
     lv = _level(root)
-    report = {"hand_shapes": n_shapes, "named": named, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
+    report = {"hand_shapes": n_shapes, "named": named, "barres": barres, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
               "chords": len(lv.findall("chords/chord")), "notes": len(lv.findall("notes/note")),
               "shapes": [t.get("chordName") or "?" for t in root.findall("chordTemplates/chordTemplate")],
               "muted": sum(1 for c in lv.findall("chords/chord") if _muted(c)),
@@ -720,6 +772,8 @@ def report_line(r: dict) -> str:
     elif r.get("smaller"):
         s += (f"; {r['smaller']} " + ("up / muted strum(s)" if r.get("shapes_mode") == "up3" else "strum(s)")
               + f" on the top {TOP_STRINGS} strings (--rhythm-shapes {r.get('shapes_mode')})")
+    if r.get("barres"):
+        s += f"; {r['barres']} chord fingering(s) with a barre over an open string cleared"
     if r.get("silent"):
         s += f"; {r['silent']} strum(s) where the guitar stem is silent left out"
     fit = r.get("fit") or {}

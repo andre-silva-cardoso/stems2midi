@@ -55,6 +55,11 @@ def test_examples_and_back(tmp_path):
     e = gp.parse(str(ex))
     assert [h.marker.title for h in e.measureHeaders if h.marker] == ["riff", "verse"]
     assert len(e.measureHeaders) == 8 and "riff 4 bars" in note
+    sung = [b for b in range(1, 17) if any(x.notes for x in gp.parse(str(f / gt.TRACKS)).tracks[1]
+                                               .measures[b - 1].voices[0].beats)]
+    picked = [1, 2, 3, 4, 5, 6, 7, 8]                        # riff bars 1-4, verse bars 5-8
+    want = "Hel-lo world" if all(b in picked for b in sung) else ""
+    assert e.lyrics.lines[0].lyrics == want and (not want or e.lyrics.trackChoice == 2)
     # fix the riff in the examples: its first note on the 5th fret
     first = e.tracks[0].measures[0].voices[0].beats[0].notes[0]
     first.value = 5

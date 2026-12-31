@@ -278,6 +278,43 @@ def _set_tempos(song, tempos: list[int]) -> None:
         last = tp
 
 
+def _tokens(text: str) -> list[tuple[str, bool]]:
+    """GP lyrics → [(syllable, starts a word)], one per note."""
+    out = []
+    for word in text.split():
+        for k, syl in enumerate(word.split("-")):
+            if syl:
+                out.append((syl, k == 0))
+    return out
+
+
+def examples_lyrics(song, bars: list[int]):
+    """The song's lyrics cut to ``bars`` (in that order): the syllables of the vocal notes there."""
+    import guitarpro as gp
+    lyr = song.lyrics
+    k = int(getattr(lyr, "trackChoice", 0) or 0)
+    if not (1 <= k <= len(song.tracks)) or not lyr.lines or not (lyr.lines[0].lyrics or "").strip():
+        return gp.Lyrics()
+    toks = _tokens(lyr.lines[0].lyrics)
+    track = song.tracks[k - 1]
+    idx, where = 0, {}
+    for b, m in enumerate(track.measures, start=1):         # which syllables each bar sings
+        for beat in m.voices[0].beats:
+            if beat.notes and beat.status != gp.BeatStatus.rest:
+                if idx < len(toks):
+                    where.setdefault(b, []).append(idx)
+                idx += 1
+    text, prev = "", None
+    for b in bars:
+        for i in where.get(b, []):
+            syl, start = toks[i]
+            text += ("-" if prev == i - 1 and not start else (" " if text else "")) + syl
+            prev = i
+        prev = None if not where.get(b) else prev
+    return gp.Lyrics(trackChoice=k, lines=[gp.LyricLine(startingMeasure=1, lyrics=text)]
+                     + [gp.LyricLine() for _ in range(gp.Lyrics.maxLineCount - 1)])
+
+
 def examples(folder: str | Path) -> tuple[Path | None, str]:
     """song_tracks.examples.gp5: the bars of one example of each part, from song_tracks.gp5, each
     starting at a marker with the part's name."""
@@ -308,7 +345,7 @@ def examples(folder: str | Path) -> tuple[Path | None, str]:
             _copy_voices(ts.measures[b - 1], m, ts, td, src, dst)
             td.measures.append(m)
     _set_tempos(dst, [tempos_src[b - 1] for _n, b in picks])
-    dst.lyrics = gp.Lyrics()                   # the lyrics belong to the whole song
+    dst.lyrics = examples_lyrics(src, [b for _n, b in picks])   # the words sung in these bars
     out = folder / EXAMPLES
     gp.write(dst, str(out))
     return out, " (" + ", ".join(f"{e['name']} {len(e['bars'])} bars" for e in ex) + ")"

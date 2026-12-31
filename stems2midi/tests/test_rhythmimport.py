@@ -234,3 +234,24 @@ def test_unnamed_variants_get_names_and_stay_in_one_hand_shape():
     assert names == ["G", "Gmaj7", "Cadd9", "Cadd9"]          # the e string on the 2nd: Gmaj7; no chord → its parent
     assert ri.hand_shapes(x) == 1                              # G ↔ Gmaj7 on the top string: one frame
     assert ri.chord_name_of([3, -1, 0, 0, 1, 0], ri.STD6) == "Cadd9/G"
+
+
+def test_barre_over_open_string_cleared_and_levels_cut():
+    x = ET.fromstring("""<song><chordTemplates count="2">
+      <chordTemplate chordName="A" fret0="-1" finger0="-1" fret1="0" finger1="-1" fret2="2" finger2="1" fret3="2"
+        finger3="1" fret4="2" finger4="1" fret5="0" finger5="-1"/>
+      <chordTemplate chordName="Am" fret0="-1" finger0="-1" fret1="0" finger1="-1" fret2="2" finger2="1" fret3="0"
+        finger3="-1" fret4="1" finger4="1" fret5="0" finger5="-1"/></chordTemplates>
+      <ebeats><ebeat time="0.0" measure="1"/><ebeat time="2.0" measure="2"/><ebeat time="4.0" measure="3"/></ebeats>
+      <phraseIterations><phraseIteration time="0.0" phraseId="0"/><phraseIteration time="4.0" phraseId="1"/></phraseIterations>
+      <sections><section name="riff" number="1" startTime="4.0"/></sections>
+      <levels><level difficulty="0"><notes count="0"/><chords count="1"><chord time="0.5" chordId="0"/></chords>
+      <handShapes count="0"/></level>
+      <level difficulty="1"><notes count="0"/><chords count="2"><chord time="0.5" chordId="0"/><chord time="2.5" chordId="0"/>
+      </chords><handShapes count="0"/></level></levels></song>""")
+    assert ri.fix_barres(x) == 1                               # Am: finger 1 over D (2) and B (1) with G open
+    fi = [x.findall(".//chordTemplate")[1].get(f"finger{i}") for i in range(6)]
+    assert fi == ["-1"] * 6 and x.findall(".//chordTemplate")[0].get("finger2") == "1"
+    ri.fit_timeline(x)
+    lv0, lv1 = x.findall(".//level")
+    assert [c.get("time") for c in lv1.iter("chord")] == ["2.5"]          # nothing left in COUNT in any level
