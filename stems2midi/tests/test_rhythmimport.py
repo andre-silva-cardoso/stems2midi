@@ -218,3 +218,19 @@ def test_web_form_rhythm_draft():
     assert "--rhythm-tone=acoustic" in cmd
     cmd = routes.build_command("python", Path("in.mp3"), Path("out"), routes.parse_options({}))
     assert "--rhythm" not in cmd
+
+
+def test_unnamed_variants_get_names_and_stay_in_one_hand_shape():
+    def tp(name, fr):
+        return f'<chordTemplate chordName="{name}" ' + " ".join(f'fret{i}="{f}" finger{i}="-1"' for i, f in enumerate(fr)) + "/>"
+    x = ET.fromstring("""<song><tuning string0="0" string1="0" string2="0" string3="0" string4="0" string5="0"/>
+      <capo>0</capo><chordTemplates count="3">""" + tp("G", [3, 2, 0, 0, 0, 3]) + tp("", [3, 2, 0, 0, 0, 2])
+                      + tp("", [-1, 3, 2, 0, 3, 2]) + tp("Cadd9", [-1, 3, 2, 0, 3, 3]) + """</chordTemplates>
+      <levels><level difficulty="0"><notes count="0"/><chords count="4">
+      <chord time="1.0" chordId="0"/><chord time="1.25" chordId="1"/><chord time="1.5" chordId="0"/>
+      <chord time="1.75" chordId="1"/></chords><handShapes count="0"/><anchors count="0"/></level></levels></song>""")
+    assert ri.name_shapes(x) == 2
+    names = [t.get("chordName") for t in x.findall("chordTemplates/chordTemplate")]
+    assert names == ["G", "Gmaj7", "Cadd9", "Cadd9"]          # the e string on the 2nd: Gmaj7; no chord → its parent
+    assert ri.hand_shapes(x) == 1                              # G ↔ Gmaj7 on the top string: one frame
+    assert ri.chord_name_of([3, -1, 0, 0, 1, 0], ri.STD6) == "Cadd9/G"

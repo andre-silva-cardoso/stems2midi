@@ -432,6 +432,64 @@ def repeat_chords(root: ET.Element) -> int:
     return bare
 
 
+STD6 = [40, 45, 50, 55, 59, 64]
+
+
+def _frets(t: ET.Element) -> list[int]:
+    return [int(t.get(f"fret{i}", -1)) for i in range(6)]
+
+
+def chord_name_of(frets: list[int], opens: list[int]) -> str | None:
+    """"G", "Gmaj7", "C/G"… for a played shape (the bass note first as the root), or None."""
+    import rhythm as rh
+    notes = [opens[i] + f for i, f in enumerate(frets) if f >= 0 and i < len(opens)]
+    if len(notes) < 2:
+        return None
+    pcs = {n % 12 for n in notes}
+    bass = min(notes) % 12
+    order = [bass] + sorted(pcs - {bass})
+    prefer = ("", "m", "7", "m7", "maj7", "5", "sus2", "sus4", "add9", "6", "m6", "9", "dim", "aug")
+    for r in order:
+        for q in prefer:
+            if {(r + iv) % 12 for iv in rh.QUALITY[q]} == pcs:
+                name = rh.NAMES[r] + q
+                return name if r == bass else f"{name}/{rh.NAMES[bass]}"
+    return None
+
+
+def name_shapes(root: ET.Element) -> int:
+    """Names for the shapes the tab left unnamed (a played variant: the top string on another fret…):
+    the chord its notes make, else the name of a named shape it differs from on one string."""
+    tun = root.find("tuning")
+    opens = [STD6[i] + (int(tun.get(f"string{i}", 0)) if tun is not None else 0) for i in range(6)]
+    try:
+        capo = int(root.findtext("capo") or 0)
+    except ValueError:
+        capo = 0
+    opens = [o + capo for o in opens]
+    tpls = root.findall("chordTemplates/chordTemplate")
+    named = [(_frets(t), t.get("chordName")) for t in tpls if (t.get("chordName") or "").strip()]
+    done = 0
+    for t in tpls:
+        if (t.get("chordName") or "").strip():
+            continue
+        fr = _frets(t)
+        nm = chord_name_of(fr, opens)
+        if nm is None:
+            near = [n for f2, n in named if sum(1 for a, b in zip(fr, f2) if a != b) <= 1]
+            nm = near[0] if near else None
+        if nm:
+            t.set("chordName", nm)
+            t.set("displayName", nm)
+            done += 1
+    return done
+
+
+def _near(a: list[int], b: list[int]) -> bool:
+    """Two shapes the hand holds as one: the same but for one string (a melody note on top)."""
+    return sum(1 for x, y in zip(a, b) if x != y) <= 1
+
+
 def hand_shapes(root: ET.Element, gap: float = 1.0) -> int:
     """Hand shapes (the chord frame Rocksmith draws) over each run of the same chord, and an anchor
     (hand position) at each shape that moves the hand. Returns the number of shapes."""
@@ -447,7 +505,9 @@ def hand_shapes(root: ET.Element, gap: float = 1.0) -> int:
         n = sum(1 for i in range(6) if 0 <= cid < len(tpl) and int(tpl[cid].get(f"fret{i}", -1)) >= 0)
         sus = max([float(x.get("sustain") or 0) for x in c.findall("chordNote")] + [0.0])
         end = t + max(sus, 0.1)
-        if groups and groups[-1][3] == key and t - groups[-1][2] < gap:
+        same = groups and (groups[-1][3] == key or (0 <= cid < len(tpl) and 0 <= groups[-1][0] < len(tpl)
+                                                    and _near(_frets(tpl[cid]), _frets(tpl[groups[-1][0]]))))
+        if same and t - groups[-1][2] < gap:
             groups[-1][2] = max(groups[-1][2], end)
             if n > groups[-1][4]:
                 groups[-1][0], groups[-1][4] = cid, n             # the frame: the fullest shape
@@ -621,12 +681,13 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
             ref_len = None
     _set_text(root, "songLength", f"{ref_len or max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
     fit = fit_timeline(root)
+    named = name_shapes(root)
     smaller = shape_strums(root, shapes)
     strum_sustains(root)            # after the smaller shapes: highDensity = the same shape as the strum before
     n_shapes = hand_shapes(root)
     bare = repeat_chords(root)
     lv = _level(root)
-    report = {"hand_shapes": n_shapes, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
+    report = {"hand_shapes": n_shapes, "named": named, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
               "chords": len(lv.findall("chords/chord")), "notes": len(lv.findall("notes/note")),
               "shapes": [t.get("chordName") or "?" for t in root.findall("chordTemplates/chordTemplate")],
               "muted": sum(1 for c in lv.findall("chords/chord") if _muted(c)),

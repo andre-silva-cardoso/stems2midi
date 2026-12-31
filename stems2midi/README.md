@@ -1090,6 +1090,10 @@ frame. So:
   puts 91 % of its up strums on the top strings; muted strums (fret-hand
   mutes) sit on the off 1/16s (Bitch 73–97 %). Hence both, the game decides;
 * the chord keeps its name and its hand shape (the frame shows the full shape);
+* a shape the tab leaves unnamed gets the name of the chord its notes make
+  (G with the top string on the 2nd fret → Gmaj7; with the bass note first,
+  C/G…), else of the named shape it differs from on one string; such a
+  variant (a melody on the top string) stays in the chord's hand shape;
 * notes only on the first strum of each hand shape (and on ringing /
   palm-muted ones); muted strums are `fretHandMute` chords.
 
