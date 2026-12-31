@@ -95,3 +95,15 @@ def test_song_tracks_has_bass_and_rhythm(tmp_path):
     s = gp.parse(out)
     assert [t.name for t in s.tracks] == ["Bass", "Rhythm guitar"] and len(s.tracks[1].measures) == len(s.tracks[0].measures)
     assert "Rhythm guitar" in note
+
+
+def test_chords_file_round_trip(tmp_path):
+    beat_map = [(round(5.0 + i * 0.5, 3), (i // 4) + 1 if i % 4 == 0 else -1) for i in range(41)]
+    tl = [(0.0, "G"), (4.0, "C"), (7.0, "D")]                # stem times; the XML is 5 s later
+    p = rhythm.write_chords_file(tmp_path / "chords.txt", tl, beat_map, 5.0, "Song")
+    text = p.read_text(encoding="utf-8")
+    assert "    1.1    0:05.0   G" in text and "    3.1    0:09.0   C" in text and "    4.3    0:12.0   D" in text
+    assert "#    1 | G      | %      | C      | D      |" in text
+    edited = text.replace("    3.1    0:09.0   C", "    2.3    C")
+    assert rhythm.read_chords_file(edited, beat_map, 5.0) == [(0.0, "G"), (3.0, "C"), (7.0, "D")]
+    assert rhythm.read_chords_file("G  C  D\nla la la", beat_map, 5.0) is None       # a chord sheet

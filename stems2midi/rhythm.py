@@ -349,9 +349,17 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
         raise ValueError("no guitar stem (guitar.wav / guitar.flac) in the folder")
     y, sr = sf.read(str(stem), dtype="float32")
     y = y.mean(axis=1) if y.ndim > 1 else y
+    if shift is None:
+        shift = s2m._sibling("marks").folder_shift(folder, 0.0)
+    beat_map = s2m._sibling("rsexport").beat_map_for(pl, shift=shift)
     chords_arg = str(chords_arg or "").strip()
     auto = chords_arg.lower() in ("", "auto")
-    if auto:
+    timed = None
+    if not auto and Path(chords_arg).is_file():
+        timed = read_chords_file(Path(chords_arg).read_text(encoding="utf-8", errors="ignore"), beat_map, shift)
+    if timed:                   # chords.txt (written here, then edited): these changes, as they are
+        names = vocabulary([c for _t, c in timed])
+    elif auto:
         names = AUTO_CHORDS
     else:
         p = Path(chords_arg)
@@ -371,8 +379,8 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
         if bass_notes:      # each beat, and where the bass changes root: the chord changes with it
             return detect_chords(y, sr, beats, vocab, beats_per_step=1, switch=0.15, bass_notes=bass_notes)
         return detect_chords(y, sr, beats, vocab)
-    timeline = detect(names)
-    if auto:                # the song's own chords: the ones heard long enough, then once more with only those
+    timeline = timed or detect(names)
+    if auto and not timed:                # the song's own chords: the ones heard long enough, then once more with only those
         end = float(beats[-1]) if len(beats) else len(y) / sr
         held: dict[str, float] = {}
         for k, (t, c) in enumerate(timeline):
@@ -384,9 +392,8 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
         timeline = detect(names)
     pattern = suggest_strum(y, sr, beats, downs) if strum_arg.strip().lower() == "auto" else strum_arg
     strum = parse_strum(pattern)
-    if shift is None:
-        shift = s2m._sibling("marks").folder_shift(folder, 0.0)
-    beat_map = s2m._sibling("rsexport").beat_map_for(pl, shift=shift)
+    chords_txt = write_chords_file(folder / CHORDS_TXT, timeline, beat_map, shift, pl.get("title") or "",
+                                   edited=bool(timed))
     import librosa
     hop = 512
     rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=hop)[0]
@@ -407,13 +414,94 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
     except Exception as e:  # noqa: BLE001 — an extra
         note = f"song_tracks.gp5 not written: {e}"
     return {"file": str(out), "chords": names, "changes": len(timeline), "strum": "".join(strum),
+            "chords_txt": str(chords_txt), "from_file": bool(timed), "shift": shift,
             "timeline": timeline, "bass_roots": bool(bass_notes), "together": together, "note": note}
+
+
+CHORDS_TXT = "chords.txt"
+TIMED_RE = re.compile(r"^\s*(\d+)(?:\.(\d))?\s+(?:\d+:\d+(?:\.\d+)?\s+)?(\S+)\s*$")
+
+
+def _bars(beat_map, meter: int = 4):
+    import gpexport as gx
+    beat_t, downs = gx.bar_grid(beat_map, meter)
+    return np.asarray(beat_t, float), sorted(downs.items())          # [(beat index, bar number)]
+
+
+def bar_beat(t_xml: float, beat_map, meter: int = 4) -> tuple[int, int]:
+    beat_t, downs = _bars(beat_map, meter)
+    i = max(0, int(np.searchsorted(beat_t, t_xml + 0.02)) - 1)
+    i0, bar = downs[0]
+    for j0, b in downs:
+        if j0 <= i:
+            i0, bar = j0, b
+    return bar, i - i0 + 1
+
+
+def write_chords_file(path: Path, timeline, beat_map, shift: float, title: str = "", edited: bool = False,
+                      meter: int = 4) -> Path:
+    """chords.txt: every chord change as bar.beat (the XML / EOF / Guitar Pro bars), time and chord,
+    then the bars four to a line. Edit it and run again with --chords chords.txt: those changes are
+    used as they are."""
+    lines = [f"# Chords{' of ' + title if title else ''} — stems2midi rhythm.py"
+             + (" (from this file)" if edited else ""),
+             "# Edit and run again with --chords chords.txt (a line: bar.beat  [time]  chord).",
+             "# bar.beat   time     chord"]
+    per_bar: dict[int, list[str]] = {}
+    for t, c in timeline:
+        bar, beat = bar_beat(t + shift, beat_map, meter)
+        lines.append(f"{bar:>5}.{beat}    {int((t + shift) // 60)}:{(t + shift) % 60:04.1f}   {c}")
+        per_bar.setdefault(bar, []).append(c)
+    if per_bar:
+        lines += ["", "# The bars, four to a line (a chord carries on until the next one):"]
+        bars = list(range(min(per_bar), max(_bars(beat_map, meter)[1], key=lambda d: d[1])[1] + 1))
+        cur = timeline[0][1]
+        row = []
+        for b in bars:
+            cs = per_bar.get(b)
+            cell = " ".join(cs) if cs else "%"
+            if cs:
+                cur = cs[-1]
+            row.append(cell)
+            if len(row) == 4:
+                lines.append(f"# {b - 3:>4} | " + " | ".join(f"{x:<6}" for x in row) + " |")
+                row = []
+        if row:
+            lines.append(f"# {bars[-1] - len(row) + 1:>4} | " + " | ".join(f"{x:<6}" for x in row) + " |")
+        del cur
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def read_chords_file(text: str, beat_map, shift: float, meter: int = 4) -> list[tuple[float, str]] | None:
+    """The changes of a chords.txt ([(time in the stem, chord)]), or None when it has no bar.beat lines
+    (a chord sheet: its chords are only the vocabulary)."""
+    beat_t, downs = _bars(beat_map, meter)
+    first = {b: j0 for j0, b in downs}
+    out = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        m = TIMED_RE.match(line)
+        if not m or parse_chord(m.group(3)) is None:
+            continue
+        bar, beat = int(m.group(1)), int(m.group(2) or 1)
+        if bar not in first:
+            continue
+        i = first[bar] + beat - 1
+        if 0 <= i < len(beat_t):
+            out.append((round(float(beat_t[i]) - shift, 3), m.group(3)))
+    out.sort()
+    merged = [x for k, x in enumerate(out) if k == 0 or x[1] != out[k - 1][1]]
+    return merged or None
 
 
 def summary(r: dict) -> str:
     """One line for the run's warnings."""
     s = (f"Rhythm draft: chords {' '.join(r['chords'])} ({r['changes']} changes"
-         + (", following the bass" if r.get("bass_roots") else "") + f"), strumming {r['strum']} → "
+         + (f", from {Path(r['chords_txt']).name}" if r.get("from_file") else
+            ", following the bass" if r.get("bass_roots") else "")
+         + f"; list in {Path(r.get('chords_txt') or CHORDS_TXT).name}), strumming {r['strum']} → "
          + Path(r["file"]).name)
     if r.get("together"):
         s += f"; {Path(r['together']).name}{r.get('note', '')} to fix the chords next to the bass"
@@ -491,7 +579,8 @@ def main(argv=None) -> int:
     r = run(Path(a.folder), a.chords, a.strum, a.shift, Path(a.out) if a.out else None)
     print(f"Strumming: {r['strum']}  (D down, U up, x muted, P passagem, . none; one bar of 1/16s)")
     print(f"Chords: {' '.join(r['chords'])} — {r['changes']} change(s):")
-    print("  " + "  ".join(f"{int(t // 60)}:{t % 60:04.1f} {c}" for t, c in r["timeline"]))
+    print("  " + "  ".join(f"{int((t + r['shift']) // 60)}:{(t + r['shift']) % 60:04.1f} {c}" for t, c in r["timeline"]))
+    print(f"(times as in the XML / EOF; the list with bar numbers: {r['chords_txt']})")
     print(f"Guitar Pro: {r['file']}")
     if r.get("together"):
         print(f"All parts together: {r['together']}{r['note']} "

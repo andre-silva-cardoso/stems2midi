@@ -114,6 +114,9 @@ ARRANJO RHYTHM SEM GUITAR PRO (--rhythm, opcional)
     stems2midi.bat musica.mp3 --rhythm --chords "G Cadd9 A C D" --strum "baixo cima cima baixo cima cima baixo passagem"
     stems2midi.bat "<música>_stems" --rhythm --rhythm-tone acoustic       (numa pasta de resultados)
   Sem --chords: os acordes maiores/menores ouvidos no stem; sem --strum: lido do stem.
+  chords.txt (na pasta): cada mudança de acorde como "compasso.tempo  tempo  acorde" e os
+  compassos 4 por linha. Edite (mude o compasso/tempo ou o acorde) e corra de novo com
+  --chords chords.txt: as mudanças do ficheiro são usadas tal como estão.
   Também escreve guitar_rhythm.gp5 e song_tracks.gp5 (baixo + ritmo) para corrigir no
   Guitar Pro e voltar a importar com --rhythm-notes-from song_tracks.gp5.
 • --rhythm-tone acoustic: o tom de guitarra acústica da ferramenta (Acoustic Emulator → TubePre

@@ -1020,6 +1020,11 @@ stems2midi.bat song.mp3 --rhythm --chords "G Cadd9 A C D" --strum "baixo cima ci
 stems2midi.bat "<song>_stems" --rhythm --rhythm-tone acoustic        :: on a result folder
 ```
 
+`chords.txt` (next to the draft): every chord change as `bar.beat  time  chord`
+(the bars of the XML / EOF / Guitar Pro), then the bars four to a line. Edit it
+— move a change, fix a chord — and run again with `--chords chords.txt`: its
+changes are used as they are (a plain chord sheet only gives the chords).
+
 `--chords` (default auto: the major / minor chords heard in the guitar stem),
 `--strum` (default auto), `--rhythm-shapes`, `--rhythm-tone` as below. A tab
 written on the song's own bars (this draft, `song_tracks.gp5` after fixing it
