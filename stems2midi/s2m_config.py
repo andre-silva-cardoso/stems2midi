@@ -77,6 +77,8 @@ CLI_KEYS = {
     "beats": "beats",
     "cents_min": "cents_min",
     "fewer_open": "fewer_open",
+    "rhythm_shapes": "rhythm_shapes",
+    "rhythm_tone": "rhythm_tone",
 }
 
 

@@ -222,8 +222,35 @@ def tone_entry(hit: dict) -> dict:
     return tone
 
 
+def tone_from_project(spec: str) -> dict:
+    """A tone of another DLC Builder project: ``"path\\to\\song.rs2dlc:AC"`` (its key or name; the only
+    tone when there is one). ValueError with the project's tones otherwise."""
+    m = re.match(r"^(.*\.rs2dlc)(?::(.+))?$", spec.strip(), re.I)
+    if not m:
+        raise ValueError(f"{spec!r}: give <project>.rs2dlc:<tone>")
+    path, want = Path(m.group(1)), (m.group(2) or "").strip()
+    try:
+        proj = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{path.name}: {e}") from e
+    tones = proj.get("Tones") or []
+    hit = [t for t in tones if want and want.lower() in (str(t.get("Key", "")).lower(), str(t.get("Name", "")).lower())]
+    if not hit and not want and len(tones) == 1:
+        hit = tones
+    if not hit:
+        raise ValueError(f"no tone {want!r} in {path.name} (tones: "
+                         + ", ".join(str(t.get("Key") or t.get("Name")) for t in tones) + ")")
+    tone = json.loads(json.dumps(hit[0]))
+    tone.pop("SortOrder", None)
+    return tone
+
+
+def _is_bass_xml(xml_name: str) -> bool:
+    return Path(str(xml_name)).name.lower().startswith("bass")
+
+
 def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, audio: str = "",
-          volume: float = -7.0, tone: dict | None = None) -> dict:
+          volume: float = -7.0, tone: dict | None = None, rhythm_tone: dict | None = None) -> dict:
     """The project dict for the arrangements in ``folder`` (``bass_RS2.xml``,
     ``bass5_rhythm_RS2.xml``, ``vocals_RS2.xml``). ``meta`` overrides what the
     bass XML says; ``audio`` is a file name in the folder (or a path)."""
@@ -271,18 +298,23 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     if tone:                       # the base tone of the bass (and 5-string Rhythm) arrangement
         proj["Tones"] = [tone]
         for a in arrs:
-            if a["Case"] == "Instrumental" and a["Fields"][0]["Name"] != NAME_LEAD:   # a bass tone
+            if a["Case"] == "Instrumental" and _is_bass_xml(a["Fields"][0]["XML"]):   # a bass tone
                 a["Fields"][0]["BaseTone"] = tone["Key"]
+    if rhythm_tone:                # the rhythm guitar's (rhythm_RS2.xml)
+        proj["Tones"] = [t for t in proj["Tones"] if t.get("Key") != rhythm_tone["Key"]] + [rhythm_tone]
+        for a in arrs:
+            if a["Case"] == "Instrumental" and a["Fields"][0]["XML"] == "rhythm_RS2.xml":
+                a["Fields"][0]["BaseTone"] = rhythm_tone["Key"]
     return proj
 
 
 def write(folder: str | Path, *, charter: str = "", meta: dict | None = None, audio: str = "",
-          replace_old: bool = True, tone: dict | None = None) -> Path:
+          replace_old: bool = True, tone: dict | None = None, rhythm_tone: dict | None = None) -> Path:
     """Write the project into ``folder``. An earlier project written by this
     tool is kept up to date (its IDs and the tones / preview / volume you set
     in DLC Builder stay); returns its path."""
     folder = Path(folder)
-    proj = build(folder, charter=charter, meta=meta, audio=audio, tone=tone)
+    proj = build(folder, charter=charter, meta=meta, audio=audio, tone=tone, rhythm_tone=rhythm_tone)
     path = folder / project_name(proj["ArtistName"]["Value"], proj["Title"]["Value"])
     old_path = path if path.is_file() else next(iter(sorted(folder.glob("*.rs2dlc"))), None)
     state_file = folder / STATE_NAME
@@ -380,8 +412,8 @@ def merge(old: dict, new: dict, written: dict | None = None) -> dict:
         out["AudioFile"] = {**(old.get("AudioFile") or {}), "Path": new["AudioFile"]["Path"]}
     # a base tone asked for now replaces the one before; tones you added in DLC Builder stay
     if new.get("Tones"):
-        t = new["Tones"][0]
-        out["Tones"] = [x for x in (old.get("Tones") or []) if x.get("Key") != t["Key"]] + [t]
+        keys = {t["Key"] for t in new["Tones"]}
+        out["Tones"] = [x for x in (old.get("Tones") or []) if x.get("Key") not in keys] + list(new["Tones"])
     arrs = [dict(a) for a in old.get("Arrangements") or []]
     for a in new["Arrangements"]:
         f = a["Fields"][0]
@@ -394,7 +426,8 @@ def merge(old: dict, new: dict, written: dict | None = None) -> dict:
         for k in ("Tuning", "TuningPitch", "BassPicked"):
             if k in f:
                 of[k] = f[k]
-        if new.get("Tones") and a["Case"] == "Instrumental" and f.get("Name") != NAME_LEAD:
+        if new.get("Tones") and a["Case"] == "Instrumental" \
+                and f.get("BaseTone") in {t["Key"] for t in new["Tones"]}:
             of["BaseTone"] = f["BaseTone"]
         same["Fields"] = [of]
     out["Arrangements"] = arrs

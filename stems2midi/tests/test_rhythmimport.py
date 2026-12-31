@@ -67,7 +67,12 @@ def test_rhythm_xml_from_a_tab(tmp_path):
     chords = root.findall(".//chords/chord")
     assert len(chords) == rep["chords"] >= 80
     assert {c.get("strum") for c in chords} == {"up", "down"}
-    assert any(all(n.get("mute") == "1" for n in c.findall("chordNote")) for c in chords)   # passagem
+    assert any(c.get("fretHandMute") == "1" for c in chords)                              # passagem
+    tpl = root.findall("chordTemplates/chordTemplate")
+    n_str = lambda c: sum(int(tpl[int(c.get("chordId"))].get(f"fret{i}", -1)) >= 0 for i in range(6))  # noqa: E731
+    assert all(n_str(c) == 3 for c in chords if c.get("strum") == "up")                   # up3: top strings
+    assert any(n_str(c) > 3 for c in chords if c.get("strum") == "down")
+    assert sum(1 for c in chords if c.findall("chordNote")) < len(chords) / 3              # repeats are bare
     assert len(root.findall(".//handShapes/handShape")) >= 5
     first = min(float(c.get("time")) for c in chords if c.get("strum") == "down")
     assert abs(first - (lag - rx.ADVANCE_S)) < 0.06       # on the stem's first strum
@@ -125,3 +130,45 @@ def test_fit_timeline_empty_count_and_ending():
     assert pis[1] == pytest.approx(2.0) and secs["riff"] == pytest.approx(2.0)       # the bar of the first strum
     assert secs["noguitar"] > 13.0 and pis[2] == secs["noguitar"]                    # after the last strum
     assert [float(c.get("time")) for c in x.iter("chord")] == [2.6, 6.0, 13.0] and fit["dropped"] == 1
+
+
+def test_shapes_modes():
+    x = ET.fromstring("""<song><chordTemplates count="1">
+      <chordTemplate chordName="G" fret0="3" finger0="2" fret1="2" finger1="1" fret2="0" finger2="-1"
+        fret3="0" finger3="-1" fret4="0" finger4="-1" fret5="3" finger5="3"/></chordTemplates>
+      <levels><level difficulty="0"><notes count="0"/><chords count="3">
+      <chord time="1.000" chordId="0" strum="down">""" + "".join(
+        f'<chordNote time="1.000" string="{i}" fret="{f}" sustain="0"/>' for i, f in enumerate([3, 2, 0, 0, 0, 3])) + """
+      </chord><chord time="1.250" chordId="0" strum="up">""" + "".join(
+        f'<chordNote time="1.250" string="{i}" fret="{f}" sustain="0"/>' for i, f in enumerate([3, 2, 0, 0, 0, 3])) + """
+      </chord><chord time="1.500" chordId="0" strum="down"><chordNote time="1.5" string="0" fret="3" mute="1"/>
+      <chordNote time="1.5" string="5" fret="3" mute="1"/></chord></chords><handShapes count="0"/>
+      <anchors count="0"/></level></levels></song>""")
+    assert ri.shape_strums(x, "up3") == 2                 # the up strum and the muted one
+    tpl = x.findall("chordTemplates/chordTemplate")
+    assert len(tpl) == 2 and [tpl[1].get(f"fret{i}") for i in range(6)] == ["-1", "-1", "-1", "0", "0", "3"]
+    assert tpl[1].get("chordName") == "G"
+    up = x.findall(".//chord")[1]
+    assert sorted(int(n.get("string")) for n in up.findall("chordNote")) == [3, 4, 5]
+    assert ri.hand_shapes(x) == 1                         # one frame: the same chord
+    assert ri.repeat_chords(x) >= 1 and x.findall(".//chord")[2].get("fretHandMute") == "1"
+    assert ri.shape_strums(ET.fromstring(ET.tostring(x)), "full") == 0
+
+
+def test_rhythm_tone_from_another_project(tmp_path):
+    import dlcproject as dp
+    other = tmp_path / "Other.rs2dlc"
+    other.write_text(json.dumps({"Tones": [{"Key": "AC", "Name": "AC", "GearList": {"Amp": "DI_Amp_TubePre"}},
+                                            {"Key": "DIST", "Name": "DIST", "GearList": {}}]}), encoding="utf-8")
+    tone = dp.tone_from_project(f"{other}:ac")
+    assert tone["Key"] == "AC" and tone["GearList"]["Amp"] == "DI_Amp_TubePre"
+    with pytest.raises(ValueError, match="AC, DIST"):
+        dp.tone_from_project(f"{other}:clean")
+    folder = tmp_path / "f"
+    folder.mkdir()
+    xml = '<song><title>S</title><artistName>A</artistName><arrangement>{}</arrangement><tuning string0="0"/></song>'
+    (folder / "bass_RS2.xml").write_text(xml.format("Bass"), encoding="utf-8")
+    (folder / "rhythm_RS2.xml").write_text(xml.format("Rhythm"), encoding="utf-8")
+    proj = dp.build(folder, rhythm_tone=tone)
+    base = {a["Fields"][0]["XML"]: a["Fields"][0]["BaseTone"] for a in proj["Arrangements"]}
+    assert base == {"bass_RS2.xml": "bass_base", "rhythm_RS2.xml": "AC"} and proj["Tones"][0]["Key"] == "AC"

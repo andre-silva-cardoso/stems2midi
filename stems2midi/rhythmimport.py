@@ -349,6 +349,86 @@ def strum_sustains(root: ET.Element, ring: float = 0.6) -> None:
               and t - float(prev.get("time")) < 1.0 else "0")
 
 
+SHAPES = ("up3", "full", "top3")
+TOP_STRINGS = 3
+
+
+def _muted(c: ET.Element) -> bool:
+    cn = c.findall("chordNote")
+    return c.get("fretHandMute") == "1" or (bool(cn) and all(x.get("mute") == "1" for x in cn))
+
+
+def shape_strums(root: ET.Element, mode: str = "up3", top: int = TOP_STRINGS) -> int:
+    """Smaller shapes where the hand doesn't hit every string: ``up3`` — up strums and muted strums on
+    the top three strings of the shape (an up strum sounds the high strings; Rocksmith listens for
+    every string of the chord), ``top3`` — every strum, as DjPavs charts fast electric strumming
+    (Meredith Brooks "Bitch": 302 of 357 strums of the 1/16 part on three strings), ``full`` — the
+    tab's shapes. The chord keeps its name. Returns how many strums changed."""
+    if mode not in SHAPES or mode == "full":
+        return 0
+    tpls = root.find("chordTemplates")
+    if tpls is None:
+        return 0
+    lst = list(tpls)
+
+    def frets_of(t):
+        return [int(t.get(f"fret{i}", -1)) for i in range(6)]
+    index = {(tuple(frets_of(t)), t.get("chordName") or ""): i for i, t in enumerate(lst)}
+    changed = 0
+    for c in _level(root).findall("chords/chord"):
+        muted = _muted(c)
+        if mode == "up3" and not (c.get("strum") == "up" or muted):
+            continue
+        cid = int(c.get("chordId", 0))
+        if not 0 <= cid < len(lst):
+            continue
+        fr = frets_of(lst[cid])
+        played = [i for i, f in enumerate(fr) if f >= 0]
+        if len(played) <= top:
+            continue
+        keep = set(played[-top:])
+        new = [f if i in keep else -1 for i, f in enumerate(fr)]
+        key = (tuple(new), lst[cid].get("chordName") or "")
+        if key not in index:
+            t = ET.fromstring(ET.tostring(lst[cid]))
+            for i in range(6):
+                if i not in keep:
+                    t.set(f"fret{i}", "-1")
+                    t.set(f"finger{i}", "-1")
+            tpls.append(t)
+            lst.append(t)
+            index[key] = len(lst) - 1
+        c.set("chordId", str(index[key]))
+        for x in c.findall("chordNote"):
+            if int(x.get("string", -1)) not in keep:
+                c.remove(x)
+        changed += 1
+    tpls.set("count", str(len(lst)))
+    return changed
+
+
+def repeat_chords(root: ET.Element) -> int:
+    """As charters write strumming: the chord's notes on the first strum of each hand shape (and on a
+    strum that rings or is palm-muted); the strums after it are bare chords (Rocksmith draws them as
+    the shape's frame). A muted strum is a ``fretHandMute`` chord. Returns the bare ones."""
+    lv = _level(root)
+    shapes = [(float(h.get("startTime")), float(h.get("endTime"))) for h in lv.findall("handShapes/handShape")]
+    starts = {round(a, 3) for a, _z in shapes}
+    bare = 0
+    for c in lv.findall("chords/chord"):
+        cn = c.findall("chordNote")
+        if _muted(c):
+            c.set("fretHandMute", "1")
+        first = round(float(c.get("time")), 3) in starts
+        keep = first or any(float(x.get("sustain") or 0) > 0 or x.get("palmMute") == "1" or x.get("accent") == "1"
+                            or int(x.get("slideTo", -1) or -1) >= 0 for x in cn)
+        if cn and not keep:
+            for x in cn:
+                c.remove(x)
+            bare += 1
+    return bare
+
+
 def hand_shapes(root: ET.Element, gap: float = 1.0) -> int:
     """Hand shapes (the chord frame Rocksmith draws) over each run of the same chord, and an anchor
     (hand position) at each shape that moves the hand. Returns the number of shapes."""
@@ -359,12 +439,17 @@ def hand_shapes(root: ET.Element, gap: float = 1.0) -> int:
     for c in chords:
         t = float(c.get("time"))
         cid = int(c.get("chordId", 0))
+        name = (tpl[cid].get("chordName") or "") if 0 <= cid < len(tpl) else ""
+        key = name or f"#{cid}"                       # a smaller shape of the same chord stays in its frame
+        n = sum(1 for i in range(6) if 0 <= cid < len(tpl) and int(tpl[cid].get(f"fret{i}", -1)) >= 0)
         sus = max([float(x.get("sustain") or 0) for x in c.findall("chordNote")] + [0.0])
         end = t + max(sus, 0.1)
-        if groups and groups[-1][0] == cid and t - groups[-1][2] < gap:
+        if groups and groups[-1][3] == key and t - groups[-1][2] < gap:
             groups[-1][2] = max(groups[-1][2], end)
+            if n > groups[-1][4]:
+                groups[-1][0], groups[-1][4] = cid, n             # the frame: the fullest shape
         else:
-            groups.append([cid, t, end])
+            groups.append([cid, t, end, key, n])
     for k in range(len(groups) - 1):                      # a shape ends where the next starts
         groups[k][2] = min(groups[k][2], groups[k + 1][1] - 0.001)
     hs = lv.find("handShapes")
@@ -372,12 +457,12 @@ def hand_shapes(root: ET.Element, gap: float = 1.0) -> int:
         hs = ET.SubElement(lv, "handShapes")
     for x in list(hs):
         hs.remove(x)
-    for cid, a, z in groups:
+    for cid, a, z, _k, _n in groups:
         ET.SubElement(hs, "handShape", chordId=str(cid), startTime=f"{a:.3f}", endTime=f"{max(z, a + 0.05):.3f}")
     hs.set("count", str(len(groups)))
     # anchors: the lowest fretted note of the shape (open chords: 1st fret), widened to fit it
     notes = sorted(lv.findall("notes/note"), key=lambda n: float(n.get("time")))
-    marks = [(a, cid, None) for cid, a, _z in groups] + [(float(n.get("time")), None, n) for n in notes]
+    marks = [(a, cid, None) for cid, a, _z, _k, _n in groups] + [(float(n.get("time")), None, n) for n in notes]
     marks.sort(key=lambda m: m[0])
     an = lv.find("anchors")
     if an is None:
@@ -442,7 +527,7 @@ def _set_text(root: ET.Element, tag: str, text: str, after: str | None = None) -
 
 def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=None, shift: float = 0.0,
           meta: dict | None = None, cents: int | None = None, ref_notes=None,
-          timeline_from: str | Path | None = None) -> tuple[str, dict]:
+          timeline_from: str | Path | None = None, shapes: str = "up3") -> tuple[str, dict]:
     """(rhythm_RS2.xml text, report) — the tab's rhythm track on the guitar stem ``y``."""
     import rsexport as rx
     import stems2midi as s2m
@@ -501,13 +586,14 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
     _set_text(root, "songLength", f"{ref_len or max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
     fit = fit_timeline(root)
     strum_sustains(root)
-    shapes = hand_shapes(root)
+    smaller = shape_strums(root, shapes)
+    n_shapes = hand_shapes(root)
+    bare = repeat_chords(root)
     lv = _level(root)
-    report = {"hand_shapes": shapes, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
+    report = {"hand_shapes": n_shapes, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
               "chords": len(lv.findall("chords/chord")), "notes": len(lv.findall("notes/note")),
               "shapes": [t.get("chordName") or "?" for t in root.findall("chordTemplates/chordTemplate")],
-              "muted": sum(1 for c in lv.findall("chords/chord")
-                           if all(x.get("mute") == "1" for x in c.findall("chordNote"))),
+              "muted": sum(1 for c in lv.findall("chords/chord") if _muted(c)),
               "up": sum(1 for c in lv.findall("chords/chord") if c.get("strum") == "up"),
               **{k: info.get(k) for k in ("ratio", "offset", "method", "share_on_attack", "tempo_note", "unmatched")}}
     yr = root.find("albumYear")
@@ -527,6 +613,9 @@ def report_line(r: dict) -> str:
          f"{(r.get('share_on_attack') or 0):.0%} on an attack of the guitar stem, offset {r.get('offset') or 0:+.2f} s")
     if r.get("timeline"):
         s += f"; bars and parts as in {r['timeline']}"
+    if r.get("smaller"):
+        s += (f"; {r['smaller']} " + ("up / muted strum(s)" if r.get("shapes_mode") == "up3" else "strum(s)")
+              + f" on the top {TOP_STRINGS} strings (--rhythm-shapes {r.get('shapes_mode')})")
     if r.get("silent"):
         s += f"; {r['silent']} strum(s) where the guitar stem is silent left out"
     fit = r.get("fit") or {}
@@ -545,7 +634,7 @@ def report_line(r: dict) -> str:
 
 
 def write_folder(folder: str | Path, gp_path: str | Path, track=None, shift: float = 0.0,
-                 meta: dict | None = None) -> tuple[Path, dict]:
+                 meta: dict | None = None, shapes: str = "up3") -> tuple[Path, dict]:
     """rhythm_RS2.xml in a result folder, from its guitar stem."""
     import json
     import stems2midi as s2m
@@ -575,7 +664,7 @@ def write_folder(folder: str | Path, gp_path: str | Path, track=None, shift: flo
         except (OSError, ValueError):
             pass
     ref = next((folder / n for n in ("bass_RS2.xml", "lead_RS2.xml") if (folder / n).is_file()), None)
-    text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref)
+    text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref, shapes=shapes)
     out = folder / RHYTHM_XML
     out.write_text(text, encoding="utf-8")
     return out, rep
@@ -588,8 +677,10 @@ def main(argv=None) -> int:
     ap.add_argument("gp", help="Guitar Pro tab with the rhythm guitar")
     ap.add_argument("--track", help="its track (number from 1 or part of the name)")
     ap.add_argument("--shift", type=float, default=0.0, help="EOF lead-in (s)")
+    ap.add_argument("--shapes", choices=SHAPES, default="up3",
+                    help="up3: up / muted strums on the top 3 strings (default); top3: every strum; full: as tabbed")
     a = ap.parse_args(argv)
-    out, rep = write_folder(a.folder, a.gp, a.track, a.shift)
+    out, rep = write_folder(a.folder, a.gp, a.track, a.shift, shapes=a.shapes)
     print(report_line(rep))
     print(f"Rocksmith XML (rhythm): {out}")
     return 0

@@ -1037,6 +1037,29 @@ stems2midi.bat "<song>_stems" --rhythm-notes-from song.gp5 [--rhythm-track 2]
 stems2midi.bat song.mp3 --gp song.gp5          :: bass + lead + rhythm from ONE tab
 ```
 
+**Smaller shapes and bare repeats (`--rhythm-shapes`).** Rocksmith listens for
+every string of a chord; an up strum sounds mostly the high strings, so a
+6-string G on every up strum is half missed. Looked at in DjPavs' *Bitch*
+(Meredith Brooks): the main rhythm charts its 1/16 strumming on **three
+strings** (302 of 357 strums; F#m `x x x 2 2 2`, E `x x x 1 0 0`), the muted
+1/16s as `fretHandMute` chords (280); the acoustic rhythm keeps the open shapes
+(D on 4 strings, A on 5, E / F#m on 6). In both only ~18 % of the strums
+carry their notes — the first of each hand shape, or one that rings / is
+palm-muted; the rest are bare `<chord>`s that Rocksmith draws as the shape's
+frame. So:
+
+* `up3` (default): up strums and muted strums on the top 3 strings of the
+  shape, down strums the whole shape; `top3`: every strum on 3 strings (fast
+  strumming); `full`: the tab's shapes;
+* the chord keeps its name and its hand shape (the frame shows the full shape);
+* notes only on the first strum of each hand shape (and on ringing /
+  palm-muted ones); muted strums are `fretHandMute` chords.
+
+**Rhythm tone (`--rhythm-tone`, ini `rhythm_tone`).** The Rhythm arrangement's
+base tone in the DLC Builder project: a tone of DLC Builder's tone collection,
+or one of another project — `--rhythm-tone "…\Bitch.rs2dlc:AC"` (DjPavs'
+acoustic: Acoustic Emulator pedal → TubePre DI → PA600 cab, studio EQ + plate).
+
 `--gp`: one tab for everything it has — the bass track (= `--notes-from`), the
 rhythm guitar (named rhythm / acoustic / chords…, else the guitar track whose
 strums are ≥ 30 % chords) and the lead (named lead / solo, else another guitar
