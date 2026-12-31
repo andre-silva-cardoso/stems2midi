@@ -133,6 +133,8 @@ def templates(names: list[str]) -> np.ndarray:
     return T
 
 
+AUTO_CHORDS = [n + q for n in NAMES for q in ("", "m")]     # no --chords: the 24 major / minor chords …
+AUTO_MIN_SHARE = 0.03   # … and then only those heard at least this share of the song
 BASS_WEIGHT = 0.6       # how much the bass note under a step counts next to the guitar's notes
 
 
@@ -344,14 +346,19 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
     beats, downs = pl.get("beats") or [], pl.get("downbeats") or []
     stem = next((folder / f"guitar.{e}" for e in ("wav", "flac") if (folder / f"guitar.{e}").is_file()), None)
     if stem is None:
-        raise SystemExit("no guitar stem (guitar.wav / guitar.flac) in the folder")
+        raise ValueError("no guitar stem (guitar.wav / guitar.flac) in the folder")
     y, sr = sf.read(str(stem), dtype="float32")
     y = y.mean(axis=1) if y.ndim > 1 else y
-    p = Path(chords_arg)
-    names = vocabulary(chords_from_sheet(p.read_text(encoding="utf-8", errors="ignore")) if p.is_file()
-                       else re.split(r"[\s,]+", chords_arg))
+    chords_arg = str(chords_arg or "").strip()
+    auto = chords_arg.lower() in ("", "auto")
+    if auto:
+        names = AUTO_CHORDS
+    else:
+        p = Path(chords_arg)
+        names = vocabulary(chords_from_sheet(p.read_text(encoding="utf-8", errors="ignore")) if p.is_file()
+                           else re.split(r"[\s,]+", chords_arg))
     if not names:
-        raise SystemExit("no chord names found in --chords")
+        raise ValueError("no chord names found in --chords")
     bass_notes = None
     bj = folder / "bass.notes.json"
     if bj.is_file():
@@ -360,10 +367,21 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
                           for n in json.loads(bj.read_text(encoding="utf-8")).get("notes") or []]
         except (OSError, ValueError, KeyError):
             bass_notes = None
-    if bass_notes:          # each beat, and where the bass changes root: the chord changes with it
-        timeline = detect_chords(y, sr, beats, names, beats_per_step=1, switch=0.15, bass_notes=bass_notes)
-    else:
-        timeline = detect_chords(y, sr, beats, names)
+    def detect(vocab):
+        if bass_notes:      # each beat, and where the bass changes root: the chord changes with it
+            return detect_chords(y, sr, beats, vocab, beats_per_step=1, switch=0.15, bass_notes=bass_notes)
+        return detect_chords(y, sr, beats, vocab)
+    timeline = detect(names)
+    if auto:                # the song's own chords: the ones heard long enough, then once more with only those
+        end = float(beats[-1]) if len(beats) else len(y) / sr
+        held: dict[str, float] = {}
+        for k, (t, c) in enumerate(timeline):
+            nxt = timeline[k + 1][0] if k + 1 < len(timeline) else end
+            held[c] = held.get(c, 0.0) + max(0.0, nxt - t)
+        total = sum(held.values()) or 1.0
+        names = [c for c, d in sorted(held.items(), key=lambda kv: -kv[1]) if d / total >= AUTO_MIN_SHARE] or \
+            [max(held, key=held.get)]
+        timeline = detect(names)
     pattern = suggest_strum(y, sr, beats, downs) if strum_arg.strip().lower() == "auto" else strum_arg
     strum = parse_strum(pattern)
     if shift is None:
@@ -390,6 +408,16 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
         note = f"song_tracks.gp5 not written: {e}"
     return {"file": str(out), "chords": names, "changes": len(timeline), "strum": "".join(strum),
             "timeline": timeline, "bass_roots": bool(bass_notes), "together": together, "note": note}
+
+
+def summary(r: dict) -> str:
+    """One line for the run's warnings."""
+    s = (f"Rhythm draft: chords {' '.join(r['chords'])} ({r['changes']} changes"
+         + (", following the bass" if r.get("bass_roots") else "") + f"), strumming {r['strum']} → "
+         + Path(r["file"]).name)
+    if r.get("together"):
+        s += f"; {Path(r['together']).name}{r.get('note', '')} to fix the chords next to the bass"
+    return s + "."
 
 
 TOGETHER = "song_tracks.gp5"
@@ -448,7 +476,8 @@ def _tmp_write(song, folder: Path) -> Path:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", help="a result folder (<song>_stems) with guitar.wav / guitar.flac")
-    ap.add_argument("--chords", required=True, help="chord sheet file (cifra.txt) or chord list \"G Cadd9 A C D\"")
+    ap.add_argument("--chords", default="auto", help="chord sheet file (cifra.txt) or chord list \"G Cadd9 A C D\" "
+                    "(default auto: the major / minor chords heard in the guitar stem)")
     ap.add_argument("--strum", default="auto", help="one bar, 16 slots D/U/x/P/. (or 8 on the 1/8 grid), or words baixo/cima/abafado/passagem; auto = from the stem")
     ap.add_argument("--shift", type=float, default=None, help="EOF lead-in (default: from song_lead<N>s.ogg)")
     ap.add_argument("-o", "--out", help="output .gp5 (default <folder>/guitar_rhythm.gp5)")

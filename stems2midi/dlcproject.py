@@ -222,6 +222,49 @@ def tone_entry(hit: dict) -> dict:
     return tone
 
 
+# Tones this tool can put in a project itself (--rhythm-tone acoustic). "acoustic": an electric
+# guitar made to sound like a steel-string acoustic, the chain DjPavs uses for the acoustic parts of
+# Meredith Brooks "Bitch" (Acoustic Emulator → TubePre DI → PA600 cab, studio EQ + plate reverb,
+# multiband compressor), with settings of its own: a little less body and gain, a flat EQ.
+BUILTIN_TONES = {
+    "acoustic": {
+        "GearList": {
+            "PrePedal1": {"Type": "Pedals", "Key": "Pedal_AcousticEmulator", "KnobValues": {
+                "Pedal_AcousticEmulator_Body": 80, "Pedal_AcousticEmulator_Mid": 30,
+                "Pedal_AcousticEmulator_MidShift": 2000, "Pedal_AcousticEmulator_Tone": 75}},
+            "Amp": {"Type": "Amps", "Key": "DI_Amp_TubePre", "KnobValues": {
+                "DI_Amp_TubePre_Bass": 60, "DI_Amp_TubePre_Gain": 35, "DI_Amp_TubePre_Mid": 35,
+                "DI_Amp_TubePre_MidFreq": 0, "DI_Amp_TubePre_Treble": 75}},
+            "Cabinet": {"Type": "Cabinets", "Key": "Cab_PA600C", "KnobValues": {}},
+            "PostPedal1": {"Type": "Pedals", "Key": "Bass_Pedal_MBComp", "Category": "30781", "KnobValues": {
+                "Bass_Pedal_MBComp_Compress": 45, "Bass_Pedal_MBComp_Filter": 360, "Bass_Pedal_MBComp_Rate": 70}},
+            "Rack1": {"Type": "Racks", "Key": "Rack_StudioEQ", "KnobValues": {
+                "Rack_StudioEQ_Bass": 0, "Rack_StudioEQ_BassFreq": 405, "Rack_StudioEQ_HiMid": 1,
+                "Rack_StudioEQ_HiMidFreq": 4.8, "Rack_StudioEQ_HiMidQ": 0, "Rack_StudioEQ_LoMid": 0,
+                "Rack_StudioEQ_LoMidFreq": 790, "Rack_StudioEQ_LoMidQ": 1, "Rack_StudioEQ_Treble": -1.5,
+                "Rack_StudioEQ_TrebleFreq": 8.8}},
+            "Rack2": {"Type": "Racks", "Key": "Rack_StudioPlate", "Category": "Reverb", "KnobValues": {
+                "Rack_StudioPlate_Depth": 60, "Rack_StudioPlate_Mix": 10, "Rack_StudioPlate_Time": 30,
+                "Rack_StudioPlate_Tone": 55}},
+        },
+        "ToneDescriptors": ["$[35721]ACOUSTIC"], "NameSeparator": " - ", "IsCustom": True,
+        "Volume": "-24.000", "Key": "acoustic", "Name": "acoustic",
+    },
+}
+
+
+def builtin_tone(name: str) -> dict | None:
+    t = BUILTIN_TONES.get(str(name or "").strip().lower())
+    return json.loads(json.dumps(t)) if t else None
+
+
+def write_tone_file(folder: str | Path, tone: dict) -> Path:
+    """``<key>.tone.json`` next to the project: the tone as DLC Builder keeps it in a project."""
+    path = Path(folder) / f"{tone.get('Key') or 'tone'}.tone.json"
+    path.write_text(json.dumps(tone, indent=2), encoding="utf-8")
+    return path
+
+
 def tone_from_project(spec: str) -> dict:
     """A tone of another DLC Builder project: ``"path\\to\\song.rs2dlc:AC"`` (its key or name; the only
     tone when there is one). ValueError with the project's tones otherwise."""

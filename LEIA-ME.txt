@@ -108,6 +108,18 @@ USAR
   (DLC Builder: afinação A440 → p. ex. 451 Hz) e no feedpak; o afinador pede o baixo assim. A
   tablatura já estava certa. Pastas de versões anteriores: corra a pasta outra vez.
 
+ARRANJO RHYTHM SEM GUITAR PRO (--rhythm, opcional)
+• Rascunho do arranjo Rhythm a partir do stem da guitarra (acordes batida a batida, seguindo o
+  baixo, e o padrão de palhetada):
+    stems2midi.bat musica.mp3 --rhythm --chords "G Cadd9 A C D" --strum "baixo cima cima baixo cima cima baixo passagem"
+    stems2midi.bat "<música>_stems" --rhythm --rhythm-tone acoustic       (numa pasta de resultados)
+  Sem --chords: os acordes maiores/menores ouvidos no stem; sem --strum: lido do stem.
+  Também escreve guitar_rhythm.gp5 e song_tracks.gp5 (baixo + ritmo) para corrigir no
+  Guitar Pro e voltar a importar com --rhythm-notes-from song_tracks.gp5.
+• --rhythm-tone acoustic: o tom de guitarra acústica da ferramenta (Acoustic Emulator → TubePre
+  → PA600, EQ e reverb de estúdio) no projeto do DLC Builder, e também em acoustic.tone.json.
+• No ecrã do FeedBack: "also a Rhythm arrangement from the guitar" + acordes, palhetada e tom.
+
 ARRANJO RHYTHM (ACORDES) A PARTIR DE UM GUITAR PRO
 • O arranjo Lead tem uma nota de cada vez; para guitarra ritmo (acordes):
     stems2midi.bat "<música>_stems" --rhythm-notes-from musica.gp5 [--rhythm-track 2]

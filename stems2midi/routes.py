@@ -116,6 +116,10 @@ def parse_options(form: dict) -> dict:
         "lead_notes_use": "all" if str(form.get("lead_notes_use", "")).strip().lower() == "all" else "sections",
         "lead_track": clean_text(form.get("lead_track"), 60),
         "rhythm_track": clean_text(form.get("rhythm_track"), 60),
+        "rhythm": str(form.get("rhythm", "")).lower() in ("1", "true", "on", "yes"),
+        "chords": clean_text(form.get("chords"), 200),
+        "strum": clean_text(form.get("strum"), 120),
+        "rhythm_tone": clean_text(form.get("rhythm_tone"), 200),
         "charter": _charter(form.get("charter")),
         "tone": re.sub(r"[^\w .()'&-]+", "", clean_text(form.get("tone"), 120)).strip(),
     }
@@ -285,6 +289,14 @@ def build_command(python: str, input_path: Path, out_dir: Path, opts: dict) -> l
                        + opts["lead_notes_from"])
             if opts.get("lead_track"):
                 cmd.append(f"--lead-track={opts['lead_track']}")
+    if opts.get("rhythm"):
+        cmd.append("--rhythm")
+        if opts.get("chords"):
+            cmd.append(f"--chords={opts['chords']}")
+        if opts.get("strum"):
+            cmd.append(f"--strum={opts['strum']}")
+    if opts.get("rhythm_tone"):
+        cmd.append(f"--rhythm-tone={opts['rhythm_tone']}")
     if opts.get("rhythm_notes_from"):
         cmd.append(f"--rhythm-notes-from={opts['rhythm_notes_from']}")
         if opts.get("rhythm_track"):

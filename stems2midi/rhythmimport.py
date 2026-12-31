@@ -525,9 +525,36 @@ def _set_text(root: ET.Element, tag: str, text: str, after: str | None = None) -
     el.text = text
 
 
+def same_bars(root: ET.Element, beat_map, meter: int = 4):
+    """(tab beat times, XML beat times) when the tab has this song's bars — as many 4/4 bars as the
+    XML beat map, each about as long (the tool's own Guitar Pro files: bass.gp5, guitar_rhythm.gp5,
+    song_tracks.gp5, written on these bars) — else None."""
+    import gpexport as gx
+    beat_t, downs = gx.bar_grid(beat_map, meter)
+    bars = [i for i, _m in sorted(downs.items(), key=lambda kv: kv[1])]
+    eb = [(float(e.get("time")), int(e.get("measure", -1))) for e in root.iter("ebeat")]
+    starts = [k for k, (_t, m) in enumerate(eb) if m >= 0]
+    if not bars or len(starts) != len(bars):
+        return None
+    src, dst = [], []
+    for k, (e0, i0) in enumerate(zip(starts, bars)):
+        e1 = starts[k + 1] if k + 1 < len(starts) else len(eb)
+        for b in range(min(meter, e1 - e0)):
+            if i0 + b < len(beat_t):
+                src.append(eb[e0 + b][0])
+                dst.append(float(beat_t[i0 + b]))
+    if len(src) < 8:
+        return None
+    a, z = np.diff(src), np.diff(dst)
+    ok = (a > 0) & (z > 0)
+    r = np.median(a[ok] / z[ok]) if ok.any() else 0
+    return (src, dst) if 0.9 < r < 1.1 else None
+
+
 def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=None, shift: float = 0.0,
           meta: dict | None = None, cents: int | None = None, ref_notes=None,
-          timeline_from: str | Path | None = None, shapes: str = "up3") -> tuple[str, dict]:
+          timeline_from: str | Path | None = None, shapes: str = "up3",
+          beat_map=None) -> tuple[str, dict]:
     """(rhythm_RS2.xml text, report) — the tab's rhythm track on the guitar stem ``y``."""
     import rsexport as rx
     import stems2midi as s2m
@@ -553,12 +580,18 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
         raise ValueError(f"{gp_path.name} ({tr['name']}): too few strums to line up")
     y = np.asarray(y, np.float32)
     y = y.mean(axis=0) if y.ndim > 1 else y
-    onsets = s2m.stem_onsets(y, sr)
-    song, info = ni.line_up([(t, max(0.05, d), p if p else 60) for t, d, p, _e in ev], onsets,
-                            pitch_score=ni.stem_pitch_score(y, sr), ref_notes=ref_notes)
-    pairs = [(ev[i][0], s[0]) for s, i in zip(song, info["src"])]
-    f = time_map([a for a, _b in pairs], [b for _a, b in pairs])
-    retime(root, f, shift - rx.ADVANCE_S)
+    bars = same_bars(root, beat_map) if beat_map else None
+    if bars is not None:      # a tab on this song's own bars (rhythm.py's draft, song_tracks.gp5): beat for beat
+        f = time_map(*bars)
+        retime(root, f, 0.0)
+        info = {"method": "bars", "offset": 0.0, "share_on_attack": None}
+    else:
+        onsets = s2m.stem_onsets(y, sr)
+        song, info = ni.line_up([(t, max(0.05, d), p if p else 60) for t, d, p, _e in ev], onsets,
+                                pitch_score=ni.stem_pitch_score(y, sr), ref_notes=ref_notes)
+        pairs = [(ev[i][0], s[0]) for s, i in zip(song, info["src"])]
+        f = time_map([a for a, _b in pairs], [b for _a, b in pairs])
+        retime(root, f, shift - rx.ADVANCE_S)
     dur = len(y) / sr
     meta = {k: v for k, v in (meta or {}).items() if v}
     _set_text(root, "title", meta.get("title", "") or root.findtext("title") or "")
@@ -610,7 +643,8 @@ def report_line(r: dict) -> str:
     s = (f"Rhythm — track {r['track_no']} {r['track']!r}: {r['chords']} chord(s)"
          + (f" ({r['up']} up, {r['muted']} muted)" if r["up"] or r["muted"] else "")
          + f", {r['notes']} single note(s); shapes {' '.join(x for x in names if x) or '—'}; "
-         f"{(r.get('share_on_attack') or 0):.0%} on an attack of the guitar stem, offset {r.get('offset') or 0:+.2f} s")
+         + ("on this song's bars, beat for beat (a tab written on them)" if r.get("method") == "bars" else
+            f"{(r.get('share_on_attack') or 0):.0%} on an attack of the guitar stem, offset {r.get('offset') or 0:+.2f} s"))
     if r.get("timeline"):
         s += f"; bars and parts as in {r['timeline']}"
     if r.get("smaller"):
@@ -664,7 +698,15 @@ def write_folder(folder: str | Path, gp_path: str | Path, track=None, shift: flo
         except (OSError, ValueError):
             pass
     ref = next((folder / n for n in ("bass_RS2.xml", "lead_RS2.xml") if (folder / n).is_file()), None)
-    text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref, shapes=shapes)
+    bmap = None
+    try:
+        import rsexport as rx
+        if pl.get("beats"):
+            bmap = rx.beat_map_for(pl, shift=shift)
+    except Exception:  # noqa: BLE001
+        bmap = None
+    text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref, shapes=shapes,
+                      beat_map=bmap)
     out = folder / RHYTHM_XML
     out.write_text(text, encoding="utf-8")
     return out, rep

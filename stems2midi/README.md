@@ -1007,6 +1007,31 @@ notes lined up with the guitar stem (68 % on an attack — that stem also holds
 the acoustic rhythm guitar). The guitar stem mixes rhythm and lead, and
 htdemucs_6s's is weak: use roformer.
 
+## Rhythm arrangement drafted from the guitar stem (`--rhythm`)
+
+Optional (not on by default): `--rhythm` makes a Rhythm arrangement with no tab
+at all — `rhythm.py`'s draft (chords every beat, following the bass, and a
+strumming pattern) written as `guitar_rhythm.gp5` + `song_tracks.gp5`, then
+taken into `rhythm_RS2.xml` like a tab (below), beat for beat on the song's
+bars. In FeedBack's screen: *also a Rhythm arrangement from the guitar*.
+
+```bat
+stems2midi.bat song.mp3 --rhythm --chords "G Cadd9 A C D" --strum "baixo cima cima baixo cima cima baixo passagem"
+stems2midi.bat "<song>_stems" --rhythm --rhythm-tone acoustic        :: on a result folder
+```
+
+`--chords` (default auto: the major / minor chords heard in the guitar stem),
+`--strum` (default auto), `--rhythm-shapes`, `--rhythm-tone` as below. A tab
+written on the song's own bars (this draft, `song_tracks.gp5` after fixing it
+in Guitar Pro, `bass.gp5`) is placed beat for beat; any other tab is lined up
+with the guitar stem by ear.
+
+**Tone:** `--rhythm-tone acoustic` puts this tool's own acoustic-guitar tone
+in the DLC Builder project (Acoustic Emulator → TubePre DI → PA600 cab, studio
+EQ + plate reverb, multiband compressor — the chain of DjPavs' acoustic tone in
+*Bitch*, with settings of its own) and writes it as `acoustic.tone.json` next
+to the project.
+
 ## Rhythm arrangement from a Guitar Pro tab (`--rhythm-notes-from`, `--gp`)
 
 The Lead arrangement is one note at a time; a strummed guitar needs chords.

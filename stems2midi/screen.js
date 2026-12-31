@@ -252,6 +252,12 @@ async function submit() {
         fd.append('lead_notes_use', $('#s2m-lead-use').value);
         fd.append('lead_track', $('#s2m-lead-track').value.trim());
     }
+    fd.append('rhythm', $('#s2m-rhythm').checked ? 'true' : 'false');
+    if ($('#s2m-rhythm').checked) {
+        fd.append('chords', $('#s2m-chords').value.trim());
+        fd.append('strum', $('#s2m-strum').value.trim());
+    }
+    fd.append('rhythm_tone', $('#s2m-rhythm-tone').value.trim());
     const rf = $('#s2m-rhythm-file').files[0];
     if (rf) {
         fd.append('rhythm_notes_file', rf, rf.name);
@@ -922,6 +928,9 @@ function bind() {
     });
     $('#s2m-lead').addEventListener('change', () => {
         $('#s2m-lead-box').hidden = !$('#s2m-lead').checked;
+    });
+    $('#s2m-rhythm').addEventListener('change', () => {
+        $('#s2m-rhythm-box').hidden = !$('#s2m-rhythm').checked;
     });
     $('#s2m-notes-use').addEventListener('change', () => {
         $('#s2m-notes-bars').hidden = $('#s2m-notes-use').value !== 'bars';

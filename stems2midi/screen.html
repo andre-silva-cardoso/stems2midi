@@ -152,6 +152,13 @@
                  title="Guitar Pro tab of the lead guitar (optional): strings, frets and tuning are kept; chords keep their top note (the Lead XML has single notes).">
           <input id="s2m-lead-track" class="s2m-input" type="text" spellcheck="false" placeholder="Guitar Pro track (number or name; empty = a lead/solo track, else the first guitar)">
         </div>
+        <label class="s2m-small s2m-dim" title="Also a Rhythm arrangement (rhythm_RS2.xml) drafted from the guitar stem: its chords (every beat, following the bass) and a strumming pattern. You also get guitar_rhythm.gp5 and song_tracks.gp5 (bass + rhythm) to fix in Guitar Pro and bring back with the rhythm tab below."><input type="checkbox" id="s2m-rhythm"> also a Rhythm arrangement from the guitar (chords, strumming)</label>
+        <div id="s2m-rhythm-box" hidden>
+          <input id="s2m-chords" class="s2m-input" type="text" spellcheck="false" placeholder="chords, e.g. G Cadd9 A C D (empty = found in the guitar stem)">
+          <input id="s2m-strum" class="s2m-input" type="text" spellcheck="false" placeholder="strumming, e.g. D.U.U.D.U.U.D.P. or baixo cima cima … passagem (empty = from the stem)">
+        </div>
+        <input id="s2m-rhythm-tone" class="s2m-input" type="text" spellcheck="false" placeholder="rhythm tone: acoustic, a tone of DLC Builder's collection, or …\song.rs2dlc:KEY"
+               title="Base tone of the Rhythm arrangement in the DLC Builder project. acoustic = this tool's acoustic-guitar tone (Acoustic Emulator → TubePre DI → PA600 cab).">
         <label class="s2m-small s2m-dim" for="s2m-rhythm-file" title="A Rhythm arrangement (rhythm_RS2.xml): the chords of the rhythm guitar track of a Guitar Pro tab (names, strum up/down, muted strums), lined up with the guitar stem. Needs a model with a guitar stem.">Rhythm guitar tab (chords, optional)</label>
         <input id="s2m-rhythm-file" class="s2m-input" type="file" accept=".gp3,.gp4,.gp5,.gpx,.gp"
                title="Guitar Pro tab with the rhythm guitar. The same file as the bass / lead tab is fine: each takes its own track.">

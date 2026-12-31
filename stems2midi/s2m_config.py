@@ -79,6 +79,7 @@ CLI_KEYS = {
     "fewer_open": "fewer_open",
     "rhythm_shapes": "rhythm_shapes",
     "rhythm_tone": "rhythm_tone",
+    "rhythm": "rhythm",
 }
 
 

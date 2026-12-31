@@ -172,3 +172,38 @@ def test_rhythm_tone_from_another_project(tmp_path):
     proj = dp.build(folder, rhythm_tone=tone)
     base = {a["Fields"][0]["XML"]: a["Fields"][0]["BaseTone"] for a in proj["Arrangements"]}
     assert base == {"bass_RS2.xml": "bass_base", "rhythm_RS2.xml": "AC"} and proj["Tones"][0]["Key"] == "AC"
+
+
+def test_tab_on_the_songs_own_bars_maps_beat_for_beat(tmp_path):
+    tab = tmp_path / "song.gp5"
+    step = 0.5
+    beat_map = [(round(1.0 + i * step * (1 + 0.002 * i), 4), (i // 4) + 1 if i % 4 == 0 else -1) for i in range(49)]
+    song = rhythm.build(beat_map, [(0.0, "G")], rhythm.parse_strum("D...D...D...D..."))
+    gp.write(song, str(tab))
+    root = ET.fromstring(ri.track_xml(tab, 0))
+    pair = ri.same_bars(root, beat_map)
+    assert pair is not None
+    f = ri.time_map(*pair)
+    first = min(float(c.get("time")) for c in root.iter("chord"))
+    assert float(f(first)) == pytest.approx(1.0, abs=0.01)                 # the first strum on the first beat
+    assert ri.same_bars(root, beat_map[:21]) is None                       # other bars: lined up by ear
+
+
+def test_builtin_acoustic_tone(tmp_path):
+    import dlcproject as dp
+    t = dp.builtin_tone("Acoustic")
+    assert t["Key"] == "acoustic" and t["GearList"]["PrePedal1"]["Key"] == "Pedal_AcousticEmulator"
+    assert dp.builtin_tone("nope") is None
+    p = dp.write_tone_file(tmp_path, t)
+    assert json.loads(p.read_text(encoding="utf-8"))["GearList"]["Amp"]["Key"] == "DI_Amp_TubePre"
+
+
+def test_web_form_rhythm_draft():
+    import routes
+    o = routes.parse_options({"rhythm": "true", "chords": "G Cadd9 A", "strum": "D.U.U.D.U.U.D.P.",
+                              "rhythm_tone": "acoustic"})
+    cmd = routes.build_command("python", Path("in.mp3"), Path("out"), o)
+    assert "--rhythm" in cmd and "--chords=G Cadd9 A" in cmd and "--strum=D.U.U.D.U.U.D.P." in cmd
+    assert "--rhythm-tone=acoustic" in cmd
+    cmd = routes.build_command("python", Path("in.mp3"), Path("out"), routes.parse_options({}))
+    assert "--rhythm" not in cmd

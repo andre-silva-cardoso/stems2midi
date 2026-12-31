@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.0.5"
+__version__ = "2.0.6"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -173,7 +173,10 @@ class Options:
     rhythm_notes_from: str | None = None    # Guitar Pro tab with the rhythm guitar (chords) → rhythm_RS2.xml
     rhythm_track: str | None = None         # its track (default: named rhythm / acoustic, or the one with chords)
     rhythm_shapes: str = "up3"              # up3: up / muted strums on the top 3 strings; top3: all; full
-    rhythm_tone: str = ""                   # the rhythm guitar's base tone: collection name or song.rs2dlc:KEY
+    rhythm_tone: str = ""                   # the rhythm guitar's base tone: acoustic, collection name or song.rs2dlc:KEY
+    rhythm: bool = False                    # a Rhythm arrangement drafted from the guitar stem (chords + strumming)
+    chords: str = "auto"                    # its chords: a list, a chord sheet file, or auto
+    strum: str = "auto"                     # its strumming: one bar of 1/16s (D U x P .), words, or auto
     drums_check: bool = True                # compare the bass attacks with the drums (bass.review.txt)
     picked: bool = False                    # played with a pick (Rocksmith bassPick)
     fewer_open: bool = False                # fretting: fretted notes over open strings (charter style)
@@ -2314,7 +2317,12 @@ def write_dlc_project(folder: str | Path, charter: str = "", meta: dict | None =
     r_entry = None
     if str(rhythm_tone or "").strip() and (Path(folder) / "rhythm_RS2.xml").is_file():
         try:
-            if ".rs2dlc" in rhythm_tone.lower():
+            if dp.builtin_tone(rhythm_tone):
+                r_entry = dp.builtin_tone(rhythm_tone)
+                dp.write_tone_file(folder, r_entry)
+                warns.append(f"DLC Builder project: rhythm tone {r_entry['Key']} (this tool's own; also in "
+                             f"{r_entry['Key']}.tone.json).")
+            elif ".rs2dlc" in rhythm_tone.lower():
                 r_entry = dp.tone_from_project(rhythm_tone)
                 warns.append(f"DLC Builder project: rhythm tone {r_entry.get('Key')} from {Path(rhythm_tone.split('.rs2dlc')[0]).name}.rs2dlc.")
             else:
@@ -3047,12 +3055,21 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     if weak_hint:                      # no notes to look at: the stem check alone
         _add_hints(res, [weak_hint], out, opts, input_path)
 
-    if opts.rhythm_notes_from:          # the rhythm guitar's chords from a tab, on the guitar stem
+    rhythm_src = opts.rhythm_notes_from
+    if opts.rhythm and not rhythm_src:  # a strummed draft from the guitar stem: chords + strumming
+        report(0.996, "rhythm", "Finding the rhythm guitar's chords and strumming…")
+        try:
+            rd = _sibling("rhythm").run(out, opts.chords, opts.strum, opts.rs_shift)
+            rhythm_src = rd["file"]
+            res.warnings.append(_sibling("rhythm").summary(rd))
+        except Exception as e:  # noqa: BLE001
+            res.warnings.append(f"Rhythm draft not made: {e}")
+    if rhythm_src:          # the rhythm guitar's chords from a tab, on the guitar stem
         report(0.997, "rhythm", "Lining up the rhythm guitar's chords…")
         try:
             rim = _sibling("rhythmimport")
-            rpath, rrep = rim.write_folder(out, opts.rhythm_notes_from, opts.rhythm_track, opts.rs_shift, opts.meta,
-                                           shapes=opts.rhythm_shapes)
+            rpath, rrep = rim.write_folder(out, rhythm_src, opts.rhythm_track if opts.rhythm_notes_from else None,
+                                           opts.rs_shift, opts.meta, shapes=opts.rhythm_shapes)
             res.rsxml["rhythm"] = rpath.name
             res.warnings.append(rim.report_line(rrep))
         except Exception as e:  # noqa: BLE001 — never fail the job over the extra arrangement
@@ -3266,9 +3283,20 @@ def build_parser() -> argparse.ArgumentParser:
                         "down strums the whole shape (default — an up strum sounds the high strings and "
                         "Rocksmith listens for every string of the chord); top3 = every strum on 3 strings "
                         "(fast strumming, as DjPavs charts it); full = the tab's shapes (ini: rhythm_shapes)")
-    p.add_argument("--rhythm-tone", metavar="NAME|PROJECT.rs2dlc:KEY",
-                   help="base tone of the Rhythm arrangement in the DLC Builder project: a tone of DLC Builder's "
-                        "tone collection, or one of another project, e.g. \"…\\Bitch.rs2dlc:AC\" (ini: rhythm_tone)")
+    p.add_argument("--rhythm", action="store_true",
+                   help="also a Rhythm arrangement (rhythm_RS2.xml) drafted from the guitar stem: its chords (per "
+                        "beat, following the bass) and a strumming pattern → guitar_rhythm.gp5 + song_tracks.gp5 "
+                        "(fix them in Guitar Pro, then --rhythm-notes-from). Works on a result folder too")
+    p.add_argument("--chords", default="auto", metavar="LIST|FILE",
+                   help="--rhythm: the song's chords — \"G Cadd9 A C D\" or a chord sheet (cifra.txt; only its "
+                        "chord lines count); default auto: the major / minor chords heard in the guitar stem")
+    p.add_argument("--strum", default="auto", metavar="PATTERN",
+                   help="--rhythm: one bar of strumming, 16 slots D/U/x/P/. (8 = 1/8 grid) or words "
+                        "\"baixo cima cima baixo cima cima baixo passagem\"; default auto (from the stem)")
+    p.add_argument("--rhythm-tone", metavar="acoustic|NAME|PROJECT.rs2dlc:KEY",
+                   help="base tone of the Rhythm arrangement in the DLC Builder project: acoustic (this tool's "
+                        "acoustic-guitar tone), a tone of DLC Builder's tone collection, or one of another "
+                        "project, e.g. \"…\\Bitch.rs2dlc:AC\" (ini: rhythm_tone)")
     p.add_argument("--gp", metavar="FILE.gp5",
                    help="ONE Guitar Pro tab for everything it has: the bass track (= --notes-from), the lead "
                         "guitar (= --lead-notes-from) and the rhythm guitar (= --rhythm-notes-from); tracks by "
@@ -3733,11 +3761,19 @@ def main(argv: list[str] | None = None) -> int:
                         print(w)
             except (OSError, ValueError) as e:
                 print(f"warning: Guitar Pro files not written: {e}")
-        if args.rhythm_notes_from:
+        rhythm_src = args.rhythm_notes_from
+        if _truthy(args.rhythm) and not rhythm_src:
+            try:
+                rd = _sibling("rhythm").run(folder, args.chords, args.strum, shift or 0.0)
+                rhythm_src = rd["file"]
+                print(_sibling("rhythm").summary(rd))
+            except Exception as e:  # noqa: BLE001
+                print(f"warning: rhythm draft not made: {e}")
+        if rhythm_src:
             try:
                 rim = _sibling("rhythmimport")
-                rpath, rrep = rim.write_folder(folder, args.rhythm_notes_from, args.rhythm_track, shift or 0.0, meta,
-                                               shapes=args.rhythm_shapes)
+                rpath, rrep = rim.write_folder(folder, rhythm_src, args.rhythm_track if args.rhythm_notes_from else None,
+                                               shift or 0.0, meta, shapes=args.rhythm_shapes)
                 print(rim.report_line(rrep))
                 print(f"Rocksmith XML (rhythm): {rpath}")
             except Exception as e:  # noqa: BLE001
@@ -3774,6 +3810,11 @@ def main(argv: list[str] | None = None) -> int:
             build_parser().error(f"--slap: {e}")
     midi = tuple(s for s in args.midi if s != "none")
     stems_out = tuple(args.stems)
+    if _truthy(args.rhythm) and not args.skip_separation:   # the rhythm draft needs the guitar stem kept
+        if "guitar" not in stems_out and "all" not in stems_out:
+            stems_out = stems_out + ("guitar",)
+        if args.model in ("htdemucs", "htdemucs_ft"):
+            build_parser().error(f"--rhythm needs a model with a guitar stem (htdemucs_6s or roformer), not {args.model}")
     if _truthy(args.lead):
         if args.skip_separation:
             midi = ("guitar",)                      # the input is the guitar stem
@@ -3805,6 +3846,7 @@ def main(argv: list[str] | None = None) -> int:
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
         rhythm_notes_from=args.rhythm_notes_from, rhythm_track=args.rhythm_track,
         rhythm_shapes=str(args.rhythm_shapes or "up3"), rhythm_tone=str(args.rhythm_tone or "").strip(),
+        rhythm=_truthy(args.rhythm), chords=str(args.chords or "auto"), strum=str(args.strum or "auto"),
         cents_min=float(args.cents_min), picked=_truthy(args.picked) if args.picked is not None else False,
         fewer_open=_truthy(args.fewer_open),
     )
