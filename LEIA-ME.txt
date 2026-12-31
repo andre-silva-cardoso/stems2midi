@@ -134,6 +134,10 @@ GUITARRA RITMO EM GUITAR PRO (rhythm.bat, experimental)
   auto = lido do stem.
   Resultado: guitar_rhythm.gp5 (acordes em posições normais, setas de palhetada, nome e
   diagrama do acorde quando muda), para corrigir no Guitar Pro.
+  Com o baixo já transcrito (bass.notes.json), as mudanças de acorde seguem as notas do baixo
+  (a fundamental), batida a batida. E song_tracks.gp5 junta baixo + ritmo (+ lead) num só
+  ficheiro, compasso a compasso: corrija os acordes ao lado do baixo e depois
+    stems2midi.bat "<música>_stems" --rhythm-notes-from song_tracks.gp5
 
 MEDIR CONTRA CHARTS DE OUTROS CHARTERS (dataset.bat)
 • Desempacote os charts (CDLC de bons charters, músicas oficiais) com a ferramenta habitual:

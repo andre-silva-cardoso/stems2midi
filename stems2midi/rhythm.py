@@ -133,9 +133,34 @@ def templates(names: list[str]) -> np.ndarray:
     return T
 
 
+BASS_WEIGHT = 0.6       # how much the bass note under a step counts next to the guitar's notes
+
+
+def bass_evidence(bass_notes, steps, names: list[str]) -> np.ndarray:
+    """Per step and chord: the share of the bass's sounding time on the chord's root (1) or on another
+    of its notes (0.3) — a bassist mostly plays the root when the chord changes."""
+    E = np.zeros((len(steps), len(names)))
+    if not bass_notes:
+        return E
+    parsed = [parse_chord(n) for n in names]
+    t = np.array([n[0] for n in bass_notes], float)
+    e = t + np.array([n[1] for n in bass_notes], float)
+    pc = np.array([int(n[2]) % 12 for n in bass_notes])
+    for k, (a, z) in enumerate(steps):
+        ov = np.clip(np.minimum(e, z) - np.maximum(t, a), 0, None)
+        tot = ov.sum()
+        if tot <= 0:
+            continue
+        for i, (root, q) in enumerate(parsed):
+            tones = {(root + iv) % 12 for iv in QUALITY[q]}
+            E[k, i] = (ov[pc == root].sum() + 0.3 * ov[np.isin(pc, list(tones - {root}))].sum()) / tot
+    return E
+
+
 def detect_chords(y: np.ndarray, sr: int, beats, names: list[str], beats_per_step: int = 2,
-                  switch: float = 0.08) -> list[tuple[float, str]]:
-    """[(time, chord)] at every change: the chord whose notes best match each step (half bar),
+                  switch: float = 0.08, bass_notes=None) -> list[tuple[float, str]]:
+    """[(time, chord)] at every change: the chord whose notes best match each step (``beats_per_step``
+    beats) in the guitar stem — and, given ``bass_notes`` [(t, dur, midi)], whose root the bass plays —
     smoothed (Viterbi: a change costs ``switch``)."""
     import librosa
     y = np.asarray(y, np.float32)
@@ -151,8 +176,9 @@ def detect_chords(y: np.ndarray, sr: int, beats, names: list[str], beats_per_ste
         v = C[:, int(a / fs):max(int(a / fs) + 1, int(z / fs))].mean(axis=1)
         v = v / (np.linalg.norm(v) + 1e-9)
         S[k] = T @ v
+    if bass_notes:
+        S = S + BASS_WEIGHT * bass_evidence(bass_notes, steps, names)
     n = len(names)
-    cost = np.full(n, 0.0)
     back = np.zeros((len(steps), n), int)
     score = S[0].copy()
     for k in range(1, len(steps)):
@@ -170,7 +196,6 @@ def detect_chords(y: np.ndarray, sr: int, beats, names: list[str], beats_per_ste
     for (a, _z), c in zip(steps, path):
         if not out or out[-1][1] != names[c]:
             out.append((round(float(a), 3), names[c]))
-    del cost
     return out
 
 
@@ -327,7 +352,18 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
                        else re.split(r"[\s,]+", chords_arg))
     if not names:
         raise SystemExit("no chord names found in --chords")
-    timeline = detect_chords(y, sr, beats, names)
+    bass_notes = None
+    bj = folder / "bass.notes.json"
+    if bj.is_file():
+        try:
+            bass_notes = [(float(n["t"]), float(n["d"]), int(n["m"]))
+                          for n in json.loads(bj.read_text(encoding="utf-8")).get("notes") or []]
+        except (OSError, ValueError, KeyError):
+            bass_notes = None
+    if bass_notes:          # each beat, and where the bass changes root: the chord changes with it
+        timeline = detect_chords(y, sr, beats, names, beats_per_step=1, switch=0.15, bass_notes=bass_notes)
+    else:
+        timeline = detect_chords(y, sr, beats, names)
     pattern = suggest_strum(y, sr, beats, downs) if strum_arg.strip().lower() == "auto" else strum_arg
     strum = parse_strum(pattern)
     if shift is None:
@@ -347,8 +383,66 @@ def run(folder: Path, chords_arg: str, strum_arg: str = "auto", shift: float | N
                  {"title": pl.get("title", ""), "artist": pl.get("artist", "")}, quiet=quiet)
     out = out or folder / "guitar_rhythm.gp5"
     gp.write(song, str(out))
+    together, note = None, ""
+    try:
+        together, note = write_together(folder, song)
+    except Exception as e:  # noqa: BLE001 — an extra
+        note = f"song_tracks.gp5 not written: {e}"
     return {"file": str(out), "chords": names, "changes": len(timeline), "strum": "".join(strum),
-            "timeline": timeline}
+            "timeline": timeline, "bass_roots": bool(bass_notes), "together": together, "note": note}
+
+
+TOGETHER = "song_tracks.gp5"
+
+
+def merge_tracks(base, extras: list) -> list[str]:
+    """Add the first track of each song in ``extras`` to ``base`` (same bars: the XML's); returns the
+    names of the ones that didn't fit (another number of bars)."""
+    skipped = []
+    for ex in extras:
+        tr = ex.tracks[0]
+        if len(tr.measures) != len(base.measureHeaders):
+            skipped.append(f"{tr.name} ({len(tr.measures)} bars, not {len(base.measureHeaders)})")
+            continue
+        k = len(base.tracks)
+        tr.song = base
+        tr.number = k + 1
+        ch = 2 * k if 2 * k < 9 else 2 * k + 2          # MIDI channel 10 (index 9) is the drums
+        tr.channel.channel, tr.channel.effectChannel = ch, ch + 1
+        for m, h in zip(tr.measures, base.measureHeaders):
+            m.header = h
+            m.track = tr
+        base.tracks.append(tr)
+    return skipped
+
+
+def write_together(folder: Path, rhythm_song) -> tuple[str | None, str]:
+    """``song_tracks.gp5``: the folder's bass.gp5 (with its part markers) + this rhythm guitar (+ the
+    lead, guitar.gp5) in one file, bar for bar — to fix the chords against the bass in Guitar Pro and
+    bring everything back with ``--gp song_tracks.gp5`` (or only the rhythm: ``--rhythm-notes-from``)."""
+    import guitarpro as gp
+    bass = folder / "bass.gp5"
+    if not bass.is_file():
+        return None, ""
+    base = gp.parse(str(bass))
+    base.tracks = base.tracks[:1]
+    extras = [gp.parse(str(_tmp_write(rhythm_song, folder)))]
+    lead = folder / "guitar.gp5"
+    if lead.is_file():
+        extras.append(gp.parse(str(lead)))
+    skipped = merge_tracks(base, extras)
+    out = folder / TOGETHER
+    gp.write(base, str(out))
+    (folder / ".rhythm_tmp.gp5").unlink(missing_ok=True)
+    return str(out), " (tracks: " + ", ".join(t.name for t in base.tracks) + ")" \
+        + (("; left out: " + ", ".join(skipped)) if skipped else "")
+
+
+def _tmp_write(song, folder: Path) -> Path:
+    import guitarpro as gp
+    p = folder / ".rhythm_tmp.gp5"
+    gp.write(song, str(p))
+    return p
 
 
 def main(argv=None) -> int:
@@ -370,6 +464,14 @@ def main(argv=None) -> int:
     print(f"Chords: {' '.join(r['chords'])} — {r['changes']} change(s):")
     print("  " + "  ".join(f"{int(t // 60)}:{t % 60:04.1f} {c}" for t, c in r["timeline"]))
     print(f"Guitar Pro: {r['file']}")
+    if r.get("together"):
+        print(f"All parts together: {r['together']}{r['note']} "
+              "— fix the chords against the bass in Guitar Pro, then: stems2midi.bat <folder> "
+              f"--rhythm-notes-from {TOGETHER}")
+    elif r.get("note"):
+        print(r["note"])
+    if r.get("bass_roots"):
+        print("Chord changes: every beat, following the bass's root notes (bass.notes.json).")
     return 0
 
 

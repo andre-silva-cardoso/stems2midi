@@ -1067,6 +1067,17 @@ rhythm.bat "<song>_stems" --chords "G Cadd9 A C D" --strum "D..U..D..U..D.U."
   reads it from the stem: the 1/16 slots where the guitar strums most often,
   down on even slots and up on odd ones (the hand's motion).
 
+With `bass.notes.json` in the folder the chords are looked at every beat and
+the bass's notes count too (its root, mostly, when the chord changes): on Circo
+de Feras (acoustic) four changes moved ~0.7 s, each onto the bass note that
+starts the new chord (C at 1:05.2, G at 1:10.6, A at 1:15.9, C at 1:21.2).
+
+`song_tracks.gp5` (when the folder has `bass.gp5`): the bass, this rhythm
+guitar and the lead (`guitar.gp5`, if any) in ONE file, bar for bar with the
+part markers — fix the chords against the bass in Guitar Pro, then
+`stems2midi.bat "<song>_stems" --rhythm-notes-from song_tracks.gp5` (the
+rhythm track is found by its name).
+
 `guitar_rhythm.gp5`: the song's bars as in the XML / EOF (rests where the
 guitar stem is silent), each strum a full
 chord in a standard open / barre shape with a stroke arrow, the chord name

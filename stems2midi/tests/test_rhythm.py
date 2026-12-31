@@ -64,3 +64,34 @@ def test_build_writes_strums_with_directions(tmp_path):
     assert last.effect.stroke.direction == gp.BeatStrokeDirection.up
     assert all(n.type == gp.NoteType.dead for n in last.notes)
     assert names[:2] == ["G", "C"]
+
+
+def test_bass_roots_move_the_chord_change():
+    sr = 22050
+    beats = [i * 0.5 for i in range(33)]
+    t = np.arange(int(sr * 16)) / sr
+    y = np.zeros_like(t)
+    for a, b, midis in ((0, 8, [43, 47, 50, 55, 59, 67]), (8, 16, [48, 52, 55, 60, 64])):
+        m = (t >= a) & (t < b)
+        for p in midis:
+            y[m] += 0.2 * np.sin(2 * np.pi * 440 * 2 ** ((p - 69) / 12) * t[m])
+    # the guitar changes at 8.0 s, the bass already at 7.5 s: per beat with the bass → 7.5
+    bass = [(0.0, 7.5, 31), (7.5, 8.5, 36)]
+    tl = rhythm.detect_chords(y.astype(np.float32), sr, beats, ["G", "C"], beats_per_step=1, switch=0.15,
+                              bass_notes=bass)
+    assert [c for _t, c in tl] == ["G", "C"] and tl[1][0] in (7.5, 8.0)
+    E = rhythm.bass_evidence(bass, [(0.0, 0.5), (7.5, 8.0)], ["G", "C"])
+    assert E[0, 0] == 1.0 and E[1, 1] == 1.0 and E[1, 0] == 0.0
+
+
+def test_song_tracks_has_bass_and_rhythm(tmp_path):
+    gp = pytest.importorskip("guitarpro")
+    beat_map = [(i * 0.5, (i // 4) + 1 if i % 4 == 0 else -1) for i in range(17)]
+    r1 = rhythm.build(beat_map, [(0.0, "G")], rhythm.parse_strum("D.U.D.U.D.U.D.U."))
+    r1.tracks[0].name = "Bass"
+    gp.write(r1, str(tmp_path / "bass.gp5"))
+    r2 = rhythm.build(beat_map, [(0.0, "C")], rhythm.parse_strum("D.U.D.U.D.U.D.U."))
+    out, note = rhythm.write_together(tmp_path, r2)
+    s = gp.parse(out)
+    assert [t.name for t in s.tracks] == ["Bass", "Rhythm guitar"] and len(s.tracks[1].measures) == len(s.tracks[0].measures)
+    assert "Rhythm guitar" in note
