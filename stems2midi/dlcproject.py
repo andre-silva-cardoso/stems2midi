@@ -311,6 +311,9 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     grhythm = folder / "rhythm_RS2.xml"          # rhythm guitar (chords, rhythmimport.py)
     if grhythm.is_file():
         arrs.append(instrumental(grhythm.name, read_arrangement(grhythm), "rhythm"))
+        alt = folder / "rhythm2_RS2.xml"           # its alternate (smaller up strums)
+        if alt.is_file():
+            arrs.append(instrumental(alt.name, read_arrangement(alt), "rhythm", priority=1))
     lead = folder / "lead_RS2.xml"
     if lead.is_file():
         arrs.append(instrumental(lead.name, read_arrangement(lead), "lead"))
@@ -346,7 +349,7 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
     if rhythm_tone:                # the rhythm guitar's (rhythm_RS2.xml)
         proj["Tones"] = [t for t in proj["Tones"] if t.get("Key") != rhythm_tone["Key"]] + [rhythm_tone]
         for a in arrs:
-            if a["Case"] == "Instrumental" and a["Fields"][0]["XML"] == "rhythm_RS2.xml":
+            if a["Case"] == "Instrumental" and a["Fields"][0]["XML"] in ("rhythm_RS2.xml", "rhythm2_RS2.xml"):
                 a["Fields"][0]["BaseTone"] = rhythm_tone["Key"]
     return proj
 

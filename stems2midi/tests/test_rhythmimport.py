@@ -71,8 +71,16 @@ def test_rhythm_xml_from_a_tab(tmp_path):
     assert any(c.get("fretHandMute") == "1" for c in chords)                              # passagem
     tpl = root.findall("chordTemplates/chordTemplate")
     n_str = lambda c: sum(int(tpl[int(c.get("chordId"))].get(f"fret{i}", -1)) >= 0 for i in range(6))  # noqa: E731
-    assert all(n_str(c) == 3 for c in chords if c.get("strum") == "up")                   # up3: top strings
-    assert any(n_str(c) > 3 for c in chords if c.get("strum") == "down")
+    assert any(n_str(c) > 3 for c in chords if c.get("strum") == "up")                    # main: as tabbed
+    assert root.find("arrangementProperties").get("represent") == "1"
+    alt = ET.parse(folder / ri.RHYTHM2_XML).getroot()                                        # both (default)
+    assert alt.find("arrangementProperties").get("represent") == "0"
+    atpl = alt.findall("chordTemplates/chordTemplate")
+    a_str = lambda c: sum(int(atpl[int(c.get("chordId"))].get(f"fret{i}", -1)) >= 0 for i in range(6))  # noqa: E731
+    achords = alt.findall(".//chords/chord")
+    assert all(a_str(c) == 3 for c in achords if c.get("strum") == "up")                 # alternate: up3
+    assert any(a_str(c) > 3 for c in achords if c.get("strum") == "down")
+    assert "alternate" in ri.report_line(rep)
     assert sum(1 for c in chords if c.findall("chordNote")) < len(chords) / 3              # repeats are bare
     text = out.read_text(encoding="utf-8")
     assert not re.search(r"<chord [^>]*[^/]>\s*</chord>", text)    # bare chords self-closed (DLC Builder's reader)

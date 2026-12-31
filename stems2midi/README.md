@@ -1078,9 +1078,17 @@ carry their notes — the first of each hand shape, or one that rings / is
 palm-muted; the rest are bare `<chord>`s that Rocksmith draws as the shape's
 frame. So:
 
-* `up3` (default): up strums and muted strums on the top 3 strings of the
-  shape, down strums the whole shape; `top3`: every strum on 3 strings (fast
-  strumming); `full`: the tab's shapes;
+* `both` (default): `rhythm_RS2.xml` with the tab's shapes **and**
+  `rhythm2_RS2.xml`, an alternate Rhythm (priority 1, `represent` 0) where up
+  strums and muted strums are on the top 3 strings — pick in the game;
+  `up3` / `top3` (every strum on 3 strings) / `full`: one arrangement.
+  Measured on six acoustic CDLC (`_Acustico`: Wicked Game and What Happens
+  Tomorrow by Shotfirer, Walking on Sunshine by Dell, Bitch by DjPavs, Good
+  Luck Babe, This Is Amazing Grace): the main rhythms keep the full open /
+  barre shapes on the up strums too (Wicked Game 5.2–5.5 strings on every
+  1/8, What Happens Tomorrow 5.9 on the off 1/16s); Dell's *alternate* rhythm
+  puts 91 % of its up strums on the top strings; muted strums (fret-hand
+  mutes) sit on the off 1/16s (Bitch 73–97 %). Hence both, the game decides;
 * the chord keeps its name and its hand shape (the frame shows the full shape);
 * notes only on the first strum of each hand shape (and on ringing /
   palm-muted ones); muted strums are `fretHandMute` chords.

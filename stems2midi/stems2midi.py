@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -172,7 +172,7 @@ class Options:
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     rhythm_notes_from: str | None = None    # Guitar Pro tab with the rhythm guitar (chords) → rhythm_RS2.xml
     rhythm_track: str | None = None         # its track (default: named rhythm / acoustic, or the one with chords)
-    rhythm_shapes: str = "up3"              # up3: up / muted strums on the top 3 strings; top3: all; full
+    rhythm_shapes: str = "both"             # both: as tabbed + an alternate with up3; up3 / top3 / full: one
     rhythm_tone: str = ""                   # the rhythm guitar's base tone: acoustic, collection name or song.rs2dlc:KEY
     rhythm: bool = False                    # a Rhythm arrangement drafted from the guitar stem (chords + strumming)
     chords: str = "auto"                    # its chords: a list, a chord sheet file, or auto
@@ -3282,11 +3282,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rhythm-track", metavar="N|NAME",
                    help="Guitar Pro track for --rhythm-notes-from (number from 1, or part of its name; default: "
                         "a track named rhythm / acoustic / chords, else the guitar track that is mostly chords)")
-    p.add_argument("--rhythm-shapes", choices=("up3", "full", "top3"), default="up3",
-                   help="Rhythm arrangement: up3 = up strums and muted strums on the top 3 strings of the shape, "
-                        "down strums the whole shape (default — an up strum sounds the high strings and "
-                        "Rocksmith listens for every string of the chord); top3 = every strum on 3 strings "
-                        "(fast strumming, as DjPavs charts it); full = the tab's shapes (ini: rhythm_shapes)")
+    p.add_argument("--rhythm-shapes", choices=("both", "up3", "full", "top3"), default="both",
+                   help="Rhythm arrangement shapes: both = rhythm_RS2.xml with the tab's shapes (as most charters "
+                        "chart acoustic strumming) + rhythm2_RS2.xml, an alternate where up strums and muted "
+                        "strums are on the top 3 strings (as Dell's alternate rhythm) — default; up3 / top3 / "
+                        "full = one arrangement (ini: rhythm_shapes)")
     p.add_argument("--rhythm", action="store_true",
                    help="also a Rhythm arrangement (rhythm_RS2.xml) drafted from the guitar stem: its chords (per "
                         "beat, following the bass) and a strumming pattern → guitar_rhythm.gp5 + song_tracks.gp5 "
@@ -3866,7 +3866,7 @@ def main(argv: list[str] | None = None) -> int:
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
         rhythm_notes_from=args.rhythm_notes_from, rhythm_track=args.rhythm_track,
-        rhythm_shapes=str(args.rhythm_shapes or "up3"), rhythm_tone=str(args.rhythm_tone or "").strip(),
+        rhythm_shapes=str(args.rhythm_shapes or "both"), rhythm_tone=str(args.rhythm_tone or "").strip(),
         rhythm=_truthy(args.rhythm), chords=str(args.chords or "auto"), strum=str(args.strum or "auto"),
         cents_min=float(args.cents_min), picked=_truthy(args.picked) if args.picked is not None else False,
         fewer_open=_truthy(args.fewer_open),

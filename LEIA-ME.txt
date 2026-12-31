@@ -136,10 +136,10 @@ ARRANJO RHYTHM (ACORDES) A PARTIR DE UM GUITAR PRO
   conteúdo (a guitarra com acordes = ritmo); --track, --lead-track e --rhythm-track escolhem
   pelo número ou nome. Numa pasta de resultados o lead é noutra execução (--lead-notes-from).
 • No ecrã do FeedBack: "Rhythm guitar tab (chords)".
-• O Rocksmith espera ouvir todas as cordas do acorde; numa palhetada para cima soam sobretudo as
-  agudas. Por omissão (--rhythm-shapes up3) as palhetadas para cima e as abafadas ficam nas 3
-  cordas mais agudas do acorde e as para baixo com o acorde inteiro; top3 = tudo em 3 cordas
-  (rasgueado rápido, como o DjPavs no "Bitch"); full = como no GP. Só a primeira palhetada de
+• Por omissão (--rhythm-shapes both) saem dois arranjos: rhythm_RS2.xml com os acordes como no
+  GP (como fazem os charters nas músicas acústicas) e rhythm2_RS2.xml, alternativo, com as
+  palhetadas para cima e as abafadas nas 3 cordas mais agudas (como o alternativo do Dell).
+  Escolha no jogo. up3 / top3 / full = só um arranjo. Só a primeira palhetada de
   cada moldura leva as notas (as outras são o acorde "repetido", como nos charts oficiais).
 • Tom do arranjo Rhythm no projeto do DLC Builder: --rhythm-tone "<nome na coleção>" ou um tom
   de outro projeto: --rhythm-tone "...\Meredith-Brooks_Bitch-Djpavs.rs2dlc:AC"
