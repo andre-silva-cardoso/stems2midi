@@ -255,3 +255,42 @@ def test_barre_over_open_string_cleared_and_levels_cut():
     ri.fit_timeline(x)
     lv0, lv1 = x.findall(".//level")
     assert [c.get("time") for c in lv1.iter("chord")] == ["2.5"]          # nothing left in COUNT in any level
+
+
+def test_bass_on_the_beat_top_strings_between_and_partial_mutes():
+    def tp(name, fr):
+        return f'<chordTemplate chordName="{name}" ' + " ".join(f'fret{i}="{f}" finger{i}="-1"' for i, f in enumerate(fr)) + "/>"
+
+    def ch(t, cid, frets, mute=()):
+        notes = "".join(f'<chordNote time="{t}" string="{i}" fret="{f}" sustain="0"' + (' mute="1"' if i in mute else "")
+                        + "/>" for i, f in enumerate(frets) if f >= 0)
+        return f'<chord time="{t}" chordId="{cid}">{notes}</chord>'
+    shapes = [("G", [3, 2, 0, 0, 3, 3]), ("", [3, 2, 0, 0, -1, -1]), ("", [-1, -1, -1, 0, 3, 3]),
+              ("", [-1, -1, -1, 0, 3, 2]), ("", [3, 2, 0, 0, 3, 2])]
+    x = ET.fromstring('<song><tuning string0="0" string1="0" string2="0" string3="0" string4="0" string5="0"/>'
+                      '<capo>0</capo><chordTemplates>' + "".join(tp(n, f) for n, f in shapes) + '</chordTemplates>'
+                      '<levels><level difficulty="0"><notes count="0"/><chords>'
+                      + ch("1.0", 1, shapes[1][1]) + ch("1.25", 2, shapes[2][1]) + ch("1.5", 3, shapes[3][1])
+                      + ch("1.75", 0, shapes[0][1], mute={5})
+                      + '</chords><handShapes count="0"/><anchors count="0"/></level></levels></song>')
+    assert ri.drop_partial_mutes(x) == 1                       # 32003x with a dead e: the e not played
+    last = x.findall(".//chord")[3]
+    assert all(n.get("mute") != "1" for n in last.findall("chordNote")) and len(last.findall("chordNote")) == 5
+    ri.name_shapes(x)
+    names = {"".join("x" if f < 0 else str(f) for f in ri._frets(t)): t.get("chordName")
+             for t in x.findall(".//chordTemplate")}
+    assert names["3200xx"] == "G" and names["xxx033"] == "G" and names["320032"] == "Gmaj7" and names["xxx032"] == "Gmaj7"
+    assert ri.hand_shapes(x) == 1                              # one G frame over the whole pattern
+
+
+def test_strum_a_hair_before_the_first_part_goes_on_its_bar_line():
+    x = ET.fromstring("""<song><songLength>20</songLength>
+      <ebeats><ebeat time="0.123" measure="1"/><ebeat time="2.8" measure="2"/><ebeat time="5.502" measure="3"/></ebeats>
+      <phraseIterations><phraseIteration time="0.123" phraseId="0"/><phraseIteration time="5.502" phraseId="1"/></phraseIterations>
+      <sections><section name="riff" number="1" startTime="5.502"/></sections>
+      <levels><level difficulty="0"><notes count="0"/><chords count="2"><chord time="5.501" chordId="0">
+      <chordNote time="5.501" string="0" fret="3"/></chord><chord time="6.0" chordId="0"/></chords></level></levels></song>""")
+    ri.fit_timeline(x)
+    c = x.findall(".//chord")[0]
+    assert c.get("time") == "5.502" and c.find("chordNote").get("time") == "5.502"
+    assert [p.get("time") for p in x.iter("phraseIteration")] == ["0.123", "5.502"]

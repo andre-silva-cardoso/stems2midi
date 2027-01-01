@@ -1054,6 +1054,12 @@ up), muted strums (dead notes → fret-hand mutes), slides, palm mutes… Then:
   `highDensity`;
 * the bars, sections and phrases are the bass XML's (`bass_RS2.xml` in the
   folder), so all arrangements share one grid and the same parts;
+* a dead note among played strings ("32003x": DLC Builder "muted string on
+  non-muted chord") is left out — a string not struck is an empty string in the
+  tab; part shapes (the bass notes on the beat `3200xx`, the top strings on the
+  up strums `xxx033` / `xxx032`) take the name of the full shape they belong to
+  and stay in its hand shape; a strum a few ms before the first part's bar line
+  is put on it (else it sits in COUNT);
 * a chord diagram's fingering with a barre over an open string (DLC Builder:
   "barre over open strings") is cleared; every difficulty level of the tab is
   cut to the same span (nothing in COUNT in any level);

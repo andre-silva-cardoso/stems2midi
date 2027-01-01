@@ -346,7 +346,7 @@ def _fit_top(root: ET.Element) -> dict:
     if len(pis) >= 2:
         t0, t1 = float(pis[0].get("time")), float(pis[1].get("time"))
         first = float(ev[0].get("time"))
-        if first < t1 - 0.001:
+        if first < t1 - 1e-6:
             # the part starts on the bar of the first strum; strums before the first bar after COUNT's
             # start (the count-in itself) go
             starts = [d for d in downs if t0 + 0.05 < d <= t1 + 0.001] or \
@@ -356,8 +356,12 @@ def _fit_top(root: ET.Element) -> dict:
             if new < t1 - 0.001:
                 move(t1, new)
                 out["moved_start"] = round(new, 3)
-            for e in ev:                                  # what still sits in COUNT goes
-                if float(e.get("time")) < new - 0.001:
+            for e in ev:                                  # what still sits in COUNT goes …
+                t = float(e.get("time"))
+                if new - 0.05 <= t < new:                 # … but a strum a hair before the bar line is on it
+                    for el in [e] + e.findall("chordNote"):
+                        el.set("time", f"{new:.3f}")
+                elif t < new - 0.001:
                     _drop(lv, e)
                     out["dropped"] += 1
     ev = sorted(_playable(lv), key=lambda e: float(e.get("time")))
@@ -508,6 +512,45 @@ def chord_name_of(frets: list[int], opens: list[int]) -> str | None:
     return None
 
 
+def drop_partial_mutes(root: ET.Element) -> int:
+    """A chord with some strings muted (a dead note in the tab: "32003x") and the others played:
+    DLC Builder — "muted string on non-muted chord". Those strings are left out (not played), the
+    chord gets the shape without them. Returns how many chords."""
+    tpls = root.find("chordTemplates")
+    if tpls is None:
+        return 0
+    lst = list(tpls)
+    index = {(tuple(_frets(t)), t.get("chordName") or ""): i for i, t in enumerate(lst)}
+    done = 0
+    for lv in root.iter("level"):
+        for c in lv.findall("chords/chord"):
+            cn = c.findall("chordNote")
+            dead = [x for x in cn if x.get("mute") == "1"]
+            if not dead or len(dead) == len(cn):
+                continue
+            gone = {int(x.get("string", -1)) for x in dead}
+            for x in dead:
+                c.remove(x)
+            cid = int(c.get("chordId", 0))
+            if 0 <= cid < len(lst):
+                fr = [(-1 if i in gone else f) for i, f in enumerate(_frets(lst[cid]))]
+                key = (tuple(fr), "")
+                if key not in index:
+                    t = ET.fromstring(ET.tostring(lst[cid]))
+                    for i in gone:
+                        t.set(f"fret{i}", "-1")
+                        t.set(f"finger{i}", "-1")
+                    t.set("chordName", "")
+                    t.set("displayName", "")
+                    tpls.append(t)
+                    lst.append(t)
+                    index[key] = len(lst) - 1
+                c.set("chordId", str(index[key]))
+            done += 1
+    tpls.set("count", str(len(lst)))
+    return done
+
+
 def name_shapes(root: ET.Element) -> int:
     """Names for the shapes the tab left unnamed (a played variant: the top string on another fret…):
     the chord its notes make, else the name of a named shape it differs from on one string."""
@@ -521,24 +564,32 @@ def name_shapes(root: ET.Element) -> int:
     tpls = root.findall("chordTemplates/chordTemplate")
     named = [(_frets(t), t.get("chordName")) for t in tpls if (t.get("chordName") or "").strip()]
     done = 0
-    for t in tpls:
+    # the fullest shapes first: a part of one then takes the name it got (320032 → Gmaj7, then xxx032)
+    for t in sorted(tpls, key=lambda x: -sum(1 for f in _frets(x) if f >= 0)):
         if (t.get("chordName") or "").strip():
             continue
         fr = _frets(t)
-        nm = chord_name_of(fr, opens)
+        played = [i for i, f in enumerate(fr) if f >= 0]
+        # part of a named shape (the strings struck on an up strum, the bass notes on the beat): its name
+        sub = [n for f2, n in named if played and all(f2[i] == fr[i] for i in played)]
+        nm = sub[0] if sub else chord_name_of(fr, opens)
         if nm is None:
             near = [n for f2, n in named if sum(1 for a, b in zip(fr, f2) if a != b) <= 1]
             nm = near[0] if near else None
         if nm:
             t.set("chordName", nm)
             t.set("displayName", nm)
+            named.append((fr, nm))
             done += 1
     return done
 
 
 def _near(a: list[int], b: list[int]) -> bool:
-    """Two shapes the hand holds as one: the same but for one string (a melody note on top)."""
-    return sum(1 for x, y in zip(a, b) if x != y) <= 1
+    """Two shapes the hand holds as one: on the strings both play, the same but for one string (a melody
+    note on top); strings only one of them plays don't count (the bass notes on the beat, the top
+    strings on the up strums)."""
+    common = [(x, y) for x, y in zip(a, b) if x >= 0 and y >= 0]
+    return bool(common) and sum(1 for x, y in common if x != y) <= 1
 
 
 def hand_shapes(root: ET.Element, gap: float = 1.0) -> int:
@@ -737,6 +788,7 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
             ref_len = None
     _set_text(root, "songLength", f"{ref_len or max(dur + shift, eb[-1] if eb else 0.0):.3f}", "offset")
     fit = fit_timeline(root)
+    partial = drop_partial_mutes(root)
     named = name_shapes(root)
     barres = fix_barres(root)
     smaller = shape_strums(root, shapes)
@@ -744,7 +796,7 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
     n_shapes = hand_shapes(root)
     bare = repeat_chords(root)
     lv = _level(root)
-    report = {"hand_shapes": n_shapes, "named": named, "barres": barres, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
+    report = {"hand_shapes": n_shapes, "named": named, "partial_mutes": partial, "barres": barres, "smaller": smaller, "shapes_mode": shapes, "bare": bare, "silent": silent, "fit": fit, "timeline": Path(timeline_from).name if borrowed else "","track": tr["name"], "track_no": tr["index"] + 1,
               "chords": len(lv.findall("chords/chord")), "notes": len(lv.findall("notes/note")),
               "shapes": [t.get("chordName") or "?" for t in root.findall("chordTemplates/chordTemplate")],
               "muted": sum(1 for c in lv.findall("chords/chord") if _muted(c)),
@@ -777,6 +829,9 @@ def report_line(r: dict) -> str:
     elif r.get("smaller"):
         s += (f"; {r['smaller']} " + ("up / muted strum(s)" if r.get("shapes_mode") == "up3" else "strum(s)")
               + f" on the top {TOP_STRINGS} strings (--rhythm-shapes {r.get('shapes_mode')})")
+    if r.get("partial_mutes"):
+        s += (f"; {r['partial_mutes']} chord(s) with a muted string among played ones: that string left out "
+              "(a string not struck is an empty string in the tab, not a dead note)")
     if r.get("barres"):
         s += f"; {r['barres']} chord fingering(s) with a barre over an open string cleared"
     if r.get("silent"):
