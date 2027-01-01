@@ -1132,7 +1132,13 @@ run on the folder (e.g. `--recheck`) writes the examples of *your* parts
 (`song_tracks.examples (new).gp5` if you changed the old one). `bass.gp5` and `bass.examples.gp5` take
 your markers too, and `bass.tab.txt` is written on the song's bars, each line
 with its bar number (as in EOF / Guitar Pro). A run on a result folder keeps
-the bass notes it has (only `--retranscribe` transcribes the stem again).
+the bass notes it has (only `--retranscribe` transcribes the stem again). A
+`… (new).gp5` you changed (or copied in) is never written over: the next one
+is `… (new 2).gp5`. In the Rhythm, a strum on another variant of the shape
+(the e string on fret 2 then 3) carries its notes, so Rocksmith shows the
+change. Lyrics: when the MMS aligner puts fewer than 60 % of the syllables
+where the vocals sing, the vocals' attacks are used instead (run on the folder
+with `--lyrics lyrics.txt` to line them up again).
 `song_tracks.examples.gp5` carries the song's parts as they were when it was cut
 (in its notes): `--gp-examples` places the examples by them even if a later run
 finds the parts differently, and says which examples it couldn't place.

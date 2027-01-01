@@ -135,3 +135,10 @@ def test_a_note_held_over_the_bar_line_is_tied_into_the_next_bar(tmp_path):
     ge.export(tmp_path / "y.gp5", pl, bm, bars=[2])         # bar 2 alone: the note starts there
     y = gp.parse(str(tmp_path / "y.gp5"))
     assert [n.type for b in y.tracks[0].measures[0].voices[0].beats for n in b.notes][0] == gp.NoteType.normal
+
+
+def test_share_of_syllables_where_the_vocals_sing():
+    from types import SimpleNamespace as N
+    import lyrics as ly
+    ph = [(10.0, 12.0), (20.0, 21.0)]
+    assert ly.sung_share([N(t=10.5), N(t=20.1), N(t=0.5), N(t=15.0)], ph) == 0.5

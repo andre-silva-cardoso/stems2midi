@@ -313,6 +313,12 @@ GUITAR PRO COM TODAS AS PARTES E A LETRA (song_tracks.gp5)
     música, com o número do compasso em cada linha (como no EOF / Guitar Pro).
     Atenção: correr sobre a pasta mantém as notas do baixo que lá estão; só
     --retranscribe transcreve o stem de novo.
+  - um "… (new).gp5" que alterou (ou copiou para a pasta) nunca é substituído: o seguinte
+    é "… (new 2).gp5".
+  - Rhythm: um toque numa variante da forma (corda e no 2.º e depois no 3.º trasto) leva as
+    notas, para o Rocksmith mostrar a mudança.
+  - Letra: se o alinhador MMS puser menos de 60 % das sílabas onde a voz canta, usa os
+    ataques da voz (para alinhar de novo: --lyrics lyrics.txt sobre a pasta).
   - baixo e chords.txt: uma nota na quinta do acorde, num acorde em que o baixo nunca toca
     a fundamental, passa para a fundamental (o harmónico ouvido em vez da nota grave);
     --no-chord-roots mantém as notas como ouvidas.

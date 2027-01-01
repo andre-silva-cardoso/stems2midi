@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.2.1"
+__version__ = "2.2.2"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -2120,14 +2120,18 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
         corrections in Guitar Pro): then "<name> (new).gp5" beside it."""
         p = folder / name
         if p.is_file() and stamps.get(name) != _sha1(p):
-            warns.append(f"{name} was changed after it was written (your edits?) — kept; the new one is "
-                         f"{p.stem} (new).gp5.")
-            return folder / f"{p.stem} (new).gp5"
+            k = 1
+            while True:         # "(new)" changed by you too: "(new 2)", …
+                q = folder / f"{p.stem} (new{'' if k == 1 else f' {k}'}).gp5"
+                if not q.is_file() or stamps.get(q.name) == _sha1(q):
+                    break
+                k += 1
+            warns.append(f"{name} was changed after it was written (your edits?) — kept; the new one is {q.name}.")
+            return q
         return p
 
-    def stamp(p: Path):
-        if p.name in (gp_song, gp_examples):
-            stamps[p.name] = _sha1(p)
+    def stamp(p: Path):         # also "… (new).gp5": the next run may write it again unless you change it
+        stamps[p.name] = _sha1(p)
     try:
         bm = rx.beat_map_for(payload, shift=shift)
         checked = payload.get("review") or (plain_bars(payload, shift) if lead else [])

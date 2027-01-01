@@ -307,3 +307,22 @@ def test_new_projects_get_the_same_ids(tmp_path):
         p = dp.build(f, charter="ALSRC")
         ids.append([(a["Fields"][0]["PersistentID"], a["Fields"][0]["MasterID"]) for a in p["Arrangements"]])
     assert ids[0] == ids[1]
+
+
+def test_a_strum_on_another_variant_keeps_its_notes():
+    import xml.etree.ElementTree as ET
+    import rhythmimport as ri
+    def tpl(fr):
+        return "<chordTemplate " + " ".join(f'fret{i}="{f}"' for i, f in enumerate(fr)) + "/>"
+    def chord(t, cid, fr):
+        return (f'<chord time="{t}" chordId="{cid}">'
+                + "".join(f'<chordNote string="{i}" fret="{f}"/>' for i, f in enumerate(fr) if f >= 0) + "</chord>")
+    g3, g2, top = [3, 2, 0, 0, 3, 3], [3, 2, 0, 0, 3, 2], [-1, -1, -1, 0, 3, 3]
+    root = ET.fromstring(
+        "<song><chordTemplates>" + tpl(g3) + tpl(g2) + tpl(top) + "</chordTemplates><levels><level><chords>"
+        + chord(1.0, 1, g2) + chord(1.5, 1, g2) + chord(2.0, 0, g3) + chord(2.5, 2, top) + chord(3.0, 0, g3)
+        + '</chords><handShapes><handShape chordId="0" startTime="1.0" endTime="3.5"/></handShapes>'
+        + "</level></levels></song>")
+    ri.repeat_chords(root)
+    has = [bool(c.findall("chordNote")) for c in root.iter("chord")]
+    assert has == [True, False, True, False, False]        # the e string changes at 2.0; the up strum is part of G

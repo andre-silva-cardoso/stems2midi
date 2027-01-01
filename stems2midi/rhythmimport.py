@@ -467,18 +467,26 @@ def shape_strums(root: ET.Element, mode: str = "up3", top: int = TOP_STRINGS) ->
 
 def repeat_chords(root: ET.Element) -> int:
     """As charters write strumming: the chord's notes on the first strum of each hand shape (and on a
-    strum that rings or is palm-muted); the strums after it are bare chords (Rocksmith draws them as
+    strum that rings or is palm-muted, or that changes to another shape); the strums after it are bare chords (Rocksmith draws them as
     the shape's frame). A muted strum is a ``fretHandMute`` chord. Returns the bare ones."""
     lv = _level(root)
     shapes = [(float(h.get("startTime")), float(h.get("endTime"))) for h in lv.findall("handShapes/handShape")]
     starts = {round(a, 3) for a, _z in shapes}
     bare = 0
+    prev = None
+    frets = {str(i): _frets(t) for i, t in enumerate(root.findall("chordTemplates/chordTemplate"))}
     for c in lv.findall("chords/chord"):
         cn = c.findall("chordNote")
         if _muted(c):
             c.set("fretHandMute", "1")
         first = round(float(c.get("time")), 3) in starts
-        keep = first or any(float(x.get("sustain") or 0) > 0 or x.get("palmMute") == "1" or x.get("accent") == "1"
+        cur = frets.get(c.get("chordId"))
+        # another shape on the strings both play (e string 2 ↔ 3): its notes shown, or it looks the same
+        changed = prev is not None and cur is not None and not _muted(c) and \
+            any(x >= 0 and y >= 0 and x != y for x, y in zip(cur, prev))
+        if cur is not None and not _muted(c):
+            prev = cur
+        keep = first or changed or any(float(x.get("sustain") or 0) > 0 or x.get("palmMute") == "1" or x.get("accent") == "1"
                             or int(x.get("slideTo", -1) or -1) >= 0 for x in cn)
         if cn and not keep:
             for x in cn:
@@ -565,22 +573,24 @@ def name_shapes(root: ET.Element) -> int:
     named = [(_frets(t), t.get("chordName")) for t in tpls if (t.get("chordName") or "").strip()]
     done = 0
     # the fullest shapes first: a part of one then takes the name it got (320032 → Gmaj7, then xxx032)
-    for t in sorted(tpls, key=lambda x: -sum(1 for f in _frets(x) if f >= 0)):
-        if (t.get("chordName") or "").strip():
-            continue
-        fr = _frets(t)
-        played = [i for i, f in enumerate(fr) if f >= 0]
-        # part of a named shape (the strings struck on an up strum, the bass notes on the beat): its name
-        sub = [n for f2, n in named if played and all(f2[i] == fr[i] for i in played)]
-        nm = sub[0] if sub else chord_name_of(fr, opens)
-        if nm is None:
-            near = [n for f2, n in named if _near(fr, f2)]
-            nm = near[0] if near else None
-        if nm:
-            t.set("chordName", nm)
-            t.set("displayName", nm)
-            named.append((fr, nm))
-            done += 1
+    order = sorted(tpls, key=lambda x: -sum(1 for f in _frets(x) if f >= 0))
+    for near_pass in (False, True):     # chords by their notes first, then the variants by a named neighbour
+        for t in order:
+            if (t.get("chordName") or "").strip():
+                continue
+            fr = _frets(t)
+            played = [i for i, f in enumerate(fr) if f >= 0]
+            # part of a named shape (the strings struck on an up strum, the bass notes on the beat): its name
+            sub = [n for f2, n in named if played and all(f2[i] == fr[i] for i in played)]
+            nm = sub[0] if sub else (None if near_pass else chord_name_of(fr, opens))
+            if nm is None and near_pass:
+                near = [n for f2, n in named if _near(fr, f2)]
+                nm = near[0] if near else None
+            if nm:
+                t.set("chordName", nm)
+                t.set("displayName", nm)
+                named.append((fr, nm))
+                done += 1
     return done
 
 

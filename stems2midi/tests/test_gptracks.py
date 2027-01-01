@@ -182,3 +182,20 @@ def test_bass_gp_files_take_your_markers(tmp_path):
     ex = gp.parse(str(f / files["examples"]))
     assert [h.marker.title for h in ex.measureHeaders if h.marker] == ["intro", "verse", "chorus"]
     assert any("song_tracks.gp5" in w for w in warns)
+
+
+def test_a_new_file_you_changed_is_not_written_over(tmp_path):
+    f = _folder(tmp_path)
+    gt.song_tracks(f, 0.0)
+    gt.write_all(f, 0.0)
+    ex = f / "song_tracks.examples.gp5"
+    ex.write_bytes(ex.read_bytes() + b"\0")                   # your edits
+    gt.write_all(f, 0.0)
+    new = f / "song_tracks.examples (new).gp5"
+    assert new.is_file()
+    gt.write_all(f, 0.0)                                      # untouched: written again in place
+    assert not (f / "song_tracks.examples (new 2).gp5").is_file()
+    new.write_bytes(new.read_bytes() + b"\0")                 # you edit "(new)" too
+    mine = new.read_bytes()
+    gt.write_all(f, 0.0)
+    assert new.read_bytes() == mine and (f / "song_tracks.examples (new 2).gp5").is_file()

@@ -897,6 +897,19 @@ def compare(syls: list[Syl], ref: list[tuple[float, str]], shift: float = 0.0) -
 
 # ── driver ───────────────────────────────────────────────────────────────
 
+def sung_share(syls: list[Syl], ph: list[tuple[float, float]], slack: float = 0.2) -> float:
+    """Share of the syllables that start inside a sung stretch of the vocals stem."""
+    if not syls or not ph:
+        return 0.0
+    starts = np.array([a for a, _b in ph])
+    ends = np.array([b for _a, b in ph])
+    inside = 0
+    for x in syls:
+        k = int(np.searchsorted(starts, x.t + slack)) - 1
+        inside += k >= 0 and x.t <= ends[k] + slack
+    return inside / len(syls)
+
+
 def run(y: np.ndarray, sr: int, text: str, lang: str | None = None, aligner: str = "auto",
         device: str = "cpu", pitch: bool = True, log=print) -> tuple[Lyrics, list[Syl], str]:
     lyr = parse_lyrics(text, lang)
@@ -923,7 +936,18 @@ def run(y: np.ndarray, sr: int, text: str, lang: str | None = None, aligner: str
             log(f"MMS aligner not available: {why}.")
         used = "simple"
     voc = Vocals(y16)
-    if used == "simple":
+    if used == "mms":           # a song the speech model can't follow (accent, mix): syllables where nobody sings
+        ph = phrases(voc)
+        mine = sung_share(syls, ph)
+        if mine < 0.6:
+            alt = lyr.syllables()
+            align_simple(voc, alt, lambda *a, **k: None)
+            other = sung_share(alt, ph)
+            if other > mine + 0.15:
+                log(f"MMS aligner: only {mine:.0%} of the syllables start where the vocals sing — lined up "
+                    f"with the vocals' attacks instead ({other:.0%}).")
+                syls, used = alt, "simple"
+    elif used == "simple":
         log(f"Lining up {len(syls)} syllables with the vocals' attacks…")
         align_simple(voc, syls, log)
     if pitch:

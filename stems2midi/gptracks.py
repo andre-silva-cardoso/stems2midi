@@ -82,9 +82,14 @@ def _target(folder: Path, name: str, notes: list[str]) -> Path:
     except (OSError, ValueError):
         stamps = {}
     if p.is_file() and stamps.get(name) != _sha1(p):
-        notes.append(f"{name} was changed after it was written (your edits?) — kept; the new one is "
-                     f"{p.stem} (new).gp5")
-        return folder / f"{p.stem} (new).gp5"
+        k = 1
+        while True:             # "(new)" changed by you too (copied in, edited): "(new 2)", …
+            q = folder / f"{p.stem} (new{'' if k == 1 else f' {k}'}).gp5"
+            if not q.is_file() or stamps.get(q.name) == _sha1(q):
+                break
+            k += 1
+        notes.append(f"{name} was changed after it was written (your edits?) — kept; the new one is {q.name}")
+        return q
     return p
 
 
