@@ -122,3 +122,25 @@ def test_examples_keep_their_parts_when_a_later_run_finds_others(tmp_path):
     assert "as when the examples were made" in note
     assert s.tracks[0].measures[8].voices[0].beats[0].notes[0].value == 5      # riff 2 still gets the riff
     assert s.tracks[0].measures[4].voices[0].beats[0].notes[0].value != 5      # the verse is the verse
+
+
+def test_your_markers_in_song_tracks_set_the_parts(tmp_path):
+    f = _folder(tmp_path)
+    gt.song_tracks(f, 0.0)
+    ex, _n = gt.examples(f)
+    e = gp.parse(str(ex))
+    e.notice = []                                              # an examples file from before (no parts inside)
+    e.tracks[0].measures[4].voices[0].beats[0].notes[0].value = 9   # the verse example, fixed
+    gp.write(e, str(ex))
+    s = gp.parse(str(f / gt.TRACKS))
+    for h in s.measureHeaders:
+        h.marker = None
+    for bar, name in ((1, "verse"), (9, "verse"), (13, "bridge")):   # you say: verse, verse again, then a bridge
+        s.measureHeaders[bar - 1].marker = gp.Marker(title=name)
+    gp.write(s, str(f / gt.TRACKS))
+    occ, exl = gt.parts_from_markers(f / gt.TRACKS)
+    assert [(o["name"], o["letter"], o["bars"][0]) for o in occ] == [("verse", "A", 1), ("verse", "A", 9), ("bridge", "B", 13)]
+    full, note = gt.expand(f, ex)
+    assert "markers in song_tracks.gp5" in note and "no example for bridge" in note
+    t = gp.parse(str(full)).tracks[0]
+    assert t.measures[0].voices[0].beats[0].notes[0].value == 9 and t.measures[8].voices[0].beats[0].notes[0].value == 9

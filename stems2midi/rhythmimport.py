@@ -574,7 +574,7 @@ def name_shapes(root: ET.Element) -> int:
         sub = [n for f2, n in named if played and all(f2[i] == fr[i] for i in played)]
         nm = sub[0] if sub else chord_name_of(fr, opens)
         if nm is None:
-            near = [n for f2, n in named if sum(1 for a, b in zip(fr, f2) if a != b) <= 1]
+            near = [n for f2, n in named if _near(fr, f2)]
             nm = near[0] if near else None
         if nm:
             t.set("chordName", nm)

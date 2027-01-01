@@ -56,3 +56,16 @@ def test_folder_run(tmp_path, capsys):
     assert "App ID 248750 → 221680" in capsys.readouterr().out
     assert (tmp_path / "XutosPonta-CircoFeras_m.psarc").is_file()
     assert mp.main([str(tmp_path), "--appid", "221680"]) == 0    # the short copies are not converted again
+
+
+def test_new_ids_are_reported(tmp_path, capsys):
+    def pkg(path, pid):
+        man = {"Entries": {"x": {"Attributes": {"ArtistName": "Band", "SongName": "Song", "ArrangementName": "Bass",
+                                               "PersistentID": pid}}}}
+        names = ["manifests/songs_dlc_x/x_bass.json", "appid.appid"]
+        mp.write_psarc(path, names, {names[0]: json.dumps(man).encode(), names[1]: b"248750"})
+    pkg(tmp_path / "Band_Song_v1_0_m.psarc", "AAA")
+    mp.convert(tmp_path / "Band_Song_v1_0_m.psarc", tmp_path / "mac")
+    pkg(tmp_path / "Band_Song_v1_1_m.psarc", "BBB")
+    _out, rep = mp.convert(tmp_path / "Band_Song_v1_1_m.psarc", tmp_path / "mac")
+    assert rep["ids_changed"] == ["Bass"]

@@ -294,3 +294,16 @@ def test_strum_a_hair_before_the_first_part_goes_on_its_bar_line():
     c = x.findall(".//chord")[0]
     assert c.get("time") == "5.502" and c.find("chordNote").get("time") == "5.502"
     assert [p.get("time") for p in x.iter("phraseIteration")] == ["0.123", "5.502"]
+
+
+def test_new_projects_get_the_same_ids(tmp_path):
+    import dlcproject as dp
+    xml = '<song><title>S</title><artistName>A</artistName><arrangement>Bass</arrangement><tuning string0="0"/></song>'
+    ids = []
+    for k in range(2):
+        f = tmp_path / f"f{k}"
+        f.mkdir()
+        (f / "bass_RS2.xml").write_text(xml, encoding="utf-8")
+        p = dp.build(f, charter="ALSRC")
+        ids.append([(a["Fields"][0]["PersistentID"], a["Fields"][0]["MasterID"]) for a in p["Arrangements"]])
+    assert ids[0] == ids[1]

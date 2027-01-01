@@ -1115,6 +1115,11 @@ acoustic: Acoustic Emulator pedal → TubePre DI → PA600 cab, studio EQ + plat
 `--gp`, `--gp-examples`), later runs on the folder (`--retranscribe`,
 `--recheck`, …) take it from the same tab again (`.rhythm_source.json`); a
 `--rhythm` draft replaces it only when `--chords` or `--strum` ask for one.
+**Your song structure.** When the parts found in the audio are wrong (a hard
+bass stem), put markers in `song_tracks.gp5` where each part starts — the
+same names as in the examples (verse, chorus, riff, bridge…; same name = same
+music): `--gp-examples` then places the examples by them (after the parts
+stored in the examples file itself, before the ones found in the audio).
 `song_tracks.examples.gp5` carries the song's parts as they were when it was cut
 (in its notes): `--gp-examples` places the examples by them even if a later run
 finds the parts differently, and says which examples it couldn't place.
@@ -1307,6 +1312,12 @@ Album and year come from the tags when the name has none. A cover embedded in an
 MP3 is saved as `cover.jpg` (before any web lookup).
 
 ## Mac copies of your CDLC (`macpack.py`)
+
+Rocksmith reads the DLC when it starts: a package replaced while it runs needs
+a restart. Scores and progress are kept per arrangement PersistentID: projects
+made by this tool now get IDs derived from the DLC key and the XML (the same
+song → the same IDs, even if the .rs2dlc is made again), and `macpack` warns
+when an arrangement's ID differs from the copy it replaces.
 
 DLC Builder builds the Mac package (`…_m.psarc`); on the Mac the game wants an
 App ID you own and copes badly with long / unusual file names. `macpack.bat`

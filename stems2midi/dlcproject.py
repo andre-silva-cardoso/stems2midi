@@ -14,6 +14,7 @@ moved. Only the standard library is used.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -79,7 +80,14 @@ def _year(v) -> int:
     return int(m.group(0)) if m else 0
 
 
-def _ids() -> dict:
+def _ids(seed: str | None = None) -> dict:
+    """An arrangement's IDs. With ``seed`` (DLC key + XML file) always the same ones: Rocksmith keeps a
+    song's scores and progress under the arrangement's PersistentID, so a project made again (another
+    PC, the .rs2dlc lost) still finds them."""
+    if seed:
+        pid = str(uuid.uuid5(uuid.NAMESPACE_URL, "stems2midi:" + seed))
+        master = 10_000_000 + int(hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8], 16) % 2_137_483_000
+        return {"ID": pid, "MasterID": master, "PersistentID": pid}
     pid = str(uuid.uuid4())
     return {"ID": pid, "MasterID": random.randint(10_000_000, 2_147_483_000), "PersistentID": pid}
 
@@ -341,6 +349,10 @@ def build(folder: str | Path, *, charter: str = "", meta: dict | None = None, au
         "Arrangements": arrs,
         "Tones": [],
     })
+    for a in arrs:                 # IDs from the DLC key and the XML: the same song → the same IDs
+        f = a["Fields"][0]
+        key = f.get("XML") or a["Case"]
+        f.update({k: v for k, v in _ids(f"{proj['DLCKey']}|{key}").items() if k in f})
     if tone:                       # the base tone of the bass (and 5-string Rhythm) arrangement
         proj["Tones"] = [tone]
         for a in arrs:

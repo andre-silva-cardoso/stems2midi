@@ -426,6 +426,33 @@ def parts_in(song) -> tuple[list[dict], list[dict]]:
     return list(d.get("occ") or []), list(d.get("ex") or [])
 
 
+def _part_name(title: str) -> str:
+    """"verse 2 (A)" → "verse"."""
+    return re.sub(r"\s+\d+$", "", re.sub(r"\s*\([A-Z]\)$", "", str(title or "").strip())).strip().lower()
+
+
+def parts_from_markers(song_gp: Path) -> tuple[list[dict], list[dict]]:
+    """The song's parts from the markers of a whole-song file: a marker starts a part, which runs to the
+    next one; the same name (numbers and letters aside) is the same music. ([], []) without markers."""
+    import guitarpro as gp
+    if not Path(song_gp).is_file():
+        return [], []
+    s = gp.parse(str(song_gp))
+    marks = [(k + 1, _part_name(h.marker.title)) for k, h in enumerate(s.measureHeaders)
+             if h.marker and _part_name(h.marker.title)]
+    if not marks:
+        return [], []
+    letters: dict[str, str] = {}
+    occ = []
+    for j, (b, name) in enumerate(marks):
+        end = marks[j + 1][0] if j + 1 < len(marks) else len(s.measureHeaders) + 1
+        letter = letters.setdefault(name, chr(ord("A") + len(letters)))
+        occ.append({"name": name, "number": sum(1 for o in occ if o["name"] == name) + 1, "letter": letter,
+                    "bars": list(range(b, end))})
+    ex = [{"name": n, "letter": L, "bars": next(o["bars"] for o in occ if o["letter"] == L)} for n, L in letters.items()]
+    return occ, ex
+
+
 def examples(folder: str | Path, full: Path | None = None,
              notes: list[str] | None = None) -> tuple[Path | None, str]:
     """song_tracks.examples.gp5: the bars of one example of each part, from song_tracks.gp5 (or
@@ -475,9 +502,13 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
     folder = Path(folder)
     exs = gp.parse(str(examples_gp))
     occ, ex = parts_in(exs)
-    kept_parts = bool(occ)
+    source = "as when the examples were made" if occ else ""
+    if not occ:                                  # your markers in song_tracks.gp5 (same name = same music)
+        occ, ex = parts_from_markers(folder / TRACKS)
+        source = "from the markers in song_tracks.gp5" if occ else ""
     if not occ:
         occ, ex = structure(folder)
+        source = "the parts found in this transcription" if occ else ""
     if not occ:
         raise ValueError("no song parts in this folder's transcription (bass.notes.json: parts_auto) — "
                          "run the song again with the review on")
@@ -531,7 +562,7 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
     out = folder / FULL
     gp.write(base, str(out))
     note = (f"{len(occ)} part(s) filled from {Path(examples_gp).name}"
-            + (" (the parts as when the examples were made)" if kept_parts else " (the parts found in this transcription)"))
+            + f" (the song's parts {source})")
     if missing:
         note += "; no example for " + ", ".join(missing) + " (left as they were)"
     if unused:

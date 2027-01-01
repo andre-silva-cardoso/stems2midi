@@ -236,6 +236,23 @@ def _meta_from(names: list[str], files: dict[str, bytes], path: Path) -> tuple[s
     return a.replace("-", " "), t.replace("-", " ")
 
 
+def arrangement_ids(names: list[str], files: dict[str, bytes]) -> dict[str, str]:
+    """{arrangement name (Bass, Rhythm, …, numbered when repeated): PersistentID} from the manifests."""
+    import json
+    out: dict[str, str] = {}
+    for nm in sorted(names):
+        if nm.startswith("manifests/") and nm.endswith(".json"):
+            try:
+                attrs = next(iter(json.loads(files[nm])["Entries"].values()))["Attributes"]
+            except (ValueError, KeyError, StopIteration, TypeError):
+                continue
+            key = str(attrs.get("ArrangementName") or nm)
+            while key in out:
+                key += "+"
+            out[key] = str(attrs.get("PersistentID") or "")
+    return out
+
+
 def convert(src: str | Path, out_dir: str | Path | None = None, appid: str = DEFAULT_APPID,
             name: str | None = None) -> tuple[Path, dict]:
     """Write the Mac copy of ``src`` (a DLC Builder ``…_m.psarc``); returns (path, report)."""
@@ -257,12 +274,21 @@ def convert(src: str | Path, out_dir: str | Path | None = None, appid: str = DEF
     out = dest / (name or mac_name(artist, title))
     if out.resolve() == src.resolve():
         raise ValueError(f"{out.name}: would overwrite the package itself — use --out")
+    changed = []
+    if out.is_file():           # the copy before: Rocksmith keeps scores under each arrangement's PersistentID
+        try:
+            on, of, _oh = read_psarc(out)
+            before, now = arrangement_ids(on, of), arrangement_ids(names, files)
+            changed = sorted(k for k in before if k in now and before[k] != now[k])
+        except (ValueError, OSError):
+            changed = []
     write_psarc(out, names, files, hdr["block"], {nm: b for nm, b in hdr["blocks"].items() if nm != app})
     check_names, check, _h = read_psarc(out)                # read back: same files, new App ID
     if check_names != names or any(check[nm] != files[nm] for nm in names):
         out.unlink(missing_ok=True)
         raise ValueError(f"{out.name}: the copy didn't read back the same — not written")
-    return out, {"artist": artist, "title": title, "appid_old": old, "appid": str(appid), "files": len(names)}
+    return out, {"artist": artist, "title": title, "appid_old": old, "appid": str(appid), "files": len(names),
+                 "ids_changed": changed}
 
 
 def _config(key: str, default: str = "") -> str:
@@ -305,6 +331,10 @@ def main(argv=None) -> int:
         try:
             out, r = convert(p, a.out, appid)
             print(f"{p.name} → {out.name}  (App ID {r['appid_old']} → {r['appid']}; {r['artist']} – {r['title']})")
+            if r.get("ids_changed"):
+                print(f"  warning: {', '.join(r['ids_changed'])} got new IDs since the copy before — Rocksmith "
+                      "keeps scores per arrangement ID, so those start again (the DLC Builder project was made "
+                      "anew?)")
         except (ValueError, OSError) as e:
             print(f"{p.name}: {e}")
             bad += 1
