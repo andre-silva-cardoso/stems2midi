@@ -306,6 +306,12 @@ GUITAR PRO COM TODAS AS PARTES E A LETRA (song_tracks.gp5)
   - a música inteira de volta a partir dos exemplos (cada parte onde é tocada; letra e
     andamento da música mantidos) e importada como --gp:
       stems2midi.bat "<música>_stems" --gp-examples song_tracks.examples.gp5
+  - as partes da música: marcas no song_tracks.gp5 onde começa cada parte (verse, chorus,
+    riff, bridge…; o mesmo nome = a mesma música; números no nome são ignorados). A
+    execução seguinte na pasta corta os exemplos por elas e o --gp-examples usa-as.
+  - baixo e chords.txt: uma nota na quinta do acorde, num acorde em que o baixo nunca toca
+    a fundamental, passa para a fundamental (o harmónico ouvido em vez da nota grave);
+    --no-chord-roots mantém as notas como ouvidas.
 
 GUITAR PRO DA TRANSCRIÇÃO (bass.gp5 e bass.examples.gp5)
 • Cada transcrição escreve também:

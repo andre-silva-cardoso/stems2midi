@@ -108,3 +108,15 @@ def test_chords_file_round_trip(tmp_path):
     edited = text.replace("    3.1    0:09.0   C", "    2.3    C")
     assert rhythm.read_chords_file(edited, beat_map, 5.0) == [(0.0, "G"), (3.0, "C"), (7.0, "D")]
     assert rhythm.read_chords_file("G  C  D\nla la la", beat_map, 5.0) is None       # a chord sheet
+
+
+def test_a_fifth_with_no_root_under_its_chord_goes_to_the_root():
+    from types import SimpleNamespace as N
+    import rhythm as rh
+    notes = [N(start=0.0, pitch=43), N(start=1.0, pitch=43),          # G chord: G (root) — kept
+             N(start=2.0, pitch=43), N(start=3.0, pitch=43),          # C chord, only G (its fifth) → C
+             N(start=4.0, pitch=45), N(start=4.5, pitch=52),          # A chord: root there, E kept
+             N(start=6.0, pitch=43)]                                  # C/G: a slash chord — kept
+    moved = rh.fifths_to_roots(notes, [(0.0, "G"), (2.0, "Cadd9"), (4.0, "A"), (6.0, "C/G")], 28, 67)
+    assert moved == [2.0, 3.0]
+    assert [n.pitch for n in notes] == [43, 43, 36, 36, 45, 52, 43]

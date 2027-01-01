@@ -1115,6 +1115,13 @@ acoustic: Acoustic Emulator pedal → TubePre DI → PA600 cab, studio EQ + plat
 `--gp`, `--gp-examples`), later runs on the folder (`--retranscribe`,
 `--recheck`, …) take it from the same tab again (`.rhythm_source.json`); a
 `--rhythm` draft replaces it only when `--chords` or `--strum` ask for one.
+**Bass fifths and chords.txt.** When the folder has a `chords.txt` (written by
+`--rhythm`), a transcribed bass note on the chord's fifth, in a chord where the
+bass never plays the root, is moved to the root (below it): a stem with almost
+no fundamental sounds its 3rd harmonic, the fifth. Slash chords (C/G) are left
+alone; `--no-chord-roots` keeps the notes as heard. Notes from a Guitar Pro /
+MIDI file are never changed.
+
 **Your song structure.** When the parts found in the audio are wrong (a hard
 bass stem), put markers in `song_tracks.gp5` where each part starts — the
 same names as in the examples (verse, chorus, riff, bridge…; same name = same

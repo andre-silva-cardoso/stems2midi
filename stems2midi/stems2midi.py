@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.1.8"
+__version__ = "2.1.9"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -171,6 +171,7 @@ class Options:
     lead_sections_from: str | None = None   # Guitar Pro with one example of each part of the lead guitar
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     rhythm_notes_from: str | None = None    # Guitar Pro tab with the rhythm guitar (chords) → rhythm_RS2.xml
+    chord_roots: bool = True                # bass: a fifth where chords.txt's chord has no root → the root
     rhythm_track: str | None = None         # its track (default: named rhythm / acoustic, or the one with chords)
     rhythm_shapes: str = "both"             # both: as tabbed + an alternate with up3; up3 / top3 / full: one
     rhythm_tone: str = ""                   # the rhythm guitar's base tone: acoustic, collection name or song.rs2dlc:KEY
@@ -2869,6 +2870,24 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                 finally:
                     if tmp is not None:
                         tmp.unlink(missing_ok=True)
+            if stem == "bass" and not (nf_file or sec_file) and opts.chord_roots and notes:
+                try:            # the chords of chords.txt (--rhythm): a fifth heard where the root is played
+                    ctx = out / _sibling("rhythm").CHORDS_TXT
+                    _pn = out / "bass.notes.json"
+                    if ctx.is_file() and _pn.is_file():
+                        _bm = _sibling("rsexport").beat_map_for(json.loads(_pn.read_text(encoding="utf-8")),
+                                                                 shift=opts.rs_shift)
+                        _ch = _sibling("rhythm").read_chords_file(ctx.read_text(encoding="utf-8", errors="ignore"),
+                                                                   _bm, opts.rs_shift)
+                        _mv = _sibling("rhythm").fifths_to_roots(notes, _ch or [], lo, hi)
+                        if _mv:
+                            res.warnings.append(
+                                f"Bass: {len(_mv)} note(s) on the chord's fifth where the bass never plays the "
+                                f"chord's root ({ctx.name}) — the stem's harmonic heard instead of the low note — "
+                                "moved to the root: " + ", ".join(_mmss(t) for t in _mv[:12])
+                                + (" …" if len(_mv) > 12 else "") + " (--no-chord-roots to keep them).")
+                except (OSError, ValueError) as e:
+                    log.debug("chord roots: %s", e)
             pre_only = [{"t": n.start, "d": n.duration, "m": n.pitch} for n in notes]
             if stem == "bass" and opts.only:
                 try:
@@ -3352,6 +3371,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-track", metavar="N|NAME",
                    help="Guitar Pro track for --lead-notes-from / --lead-sections-from (number from 1, or part "
                         "of its name; default: a track named lead/solo, else the first guitar track)")
+    p.add_argument("--no-chord-roots", dest="chord_roots", action="store_false",
+                   help="keep the bass notes on a chord's fifth where chords.txt's chord has no root "
+                        "(by default they are moved to the root: the stem's harmonic heard instead of the low note)")
     p.add_argument("--rhythm-notes-from", metavar="FILE.gp5",
                    help="a Rhythm arrangement (rhythm_RS2.xml: chords with their names, strum direction, muted "
                         "strums) from the rhythm guitar track of a Guitar Pro tab, lined up with the guitar stem; "
@@ -3932,6 +3954,7 @@ def main(argv: list[str] | None = None) -> int:
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
         rhythm_notes_from=args.rhythm_notes_from, rhythm_track=args.rhythm_track,
+        chord_roots=args.chord_roots,
         rhythm_shapes=str(args.rhythm_shapes or "both"), rhythm_tone=str(args.rhythm_tone or "").strip(),
         rhythm=_truthy(args.rhythm), chords=str(args.chords or "auto"), strum=str(args.strum or "auto"),
         cents_min=float(args.cents_min), picked=_truthy(args.picked) if args.picked is not None else False,

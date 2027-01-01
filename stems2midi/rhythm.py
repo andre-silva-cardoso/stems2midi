@@ -495,6 +495,41 @@ def read_chords_file(text: str, beat_map, shift: float, meter: int = 4) -> list[
     return merged or None
 
 
+def fifths_to_roots(notes, changes, lo: int, hi: int):
+    """Bass notes on the chord's fifth where the bass never plays the chord's root while it lasts
+    (a stem with almost no fundamental: its 3rd harmonic, the fifth, is what is heard) → the root.
+
+    ``notes``: objects with .start / .pitch (changed in place); ``changes``: [(time, chord)] as
+    read_chords_file gives them (same clock as the notes). Slash chords are left alone. Returns the
+    times of the notes moved."""
+    moved = []
+    if not notes or not changes:
+        return moved
+    ends = [t for t, _c in changes[1:]] + [float("inf")]
+    allp = sorted(n.pitch for n in notes)
+    for (t0, name), t1 in zip(changes, ends):
+        m = CHORD_RE.match(name.strip())
+        pc = parse_chord(name)
+        if pc is None or (m and m.group(5)):
+            continue
+        root = pc[0]
+        inside = [n for n in notes if t0 - 0.05 <= n.start < t1 - 0.05]
+        if not inside or any(n.pitch % 12 == root for n in inside):
+            continue
+        fifths = [n for n in inside if n.pitch % 12 == (root + 7) % 12]
+        if not fifths:
+            continue
+        near = [n.pitch for n in notes if t0 - 4 <= n.start < t1 + 4 and n not in inside]
+        ref = float(np.median(near)) if near else float(np.median(allp))
+        for n in fifths:
+            cands = [q for q in (n.pitch - 19, n.pitch - 7) if lo <= q <= hi] or \
+                [q for q in (n.pitch + 5,) if q <= hi]          # a harmonic is above its note: the root below
+            if cands:
+                n.pitch = min(cands, key=lambda q: (abs(q - ref), -q))
+                moved.append(round(float(n.start), 2))
+    return moved
+
+
 def summary(r: dict) -> str:
     """One line for the run's warnings."""
     s = (f"Rhythm draft: chords {' '.join(r['chords'])} ({r['changes']} changes"
