@@ -67,13 +67,21 @@ def notes_on_grid(notes: list[dict], beat_t: np.ndarray, downs: dict, meter: int
         start = p16 - i0 * 4
         length = max(1, min(e16 - p16, meter * 4 - start))
         out.setdefault(bar, []).append([start, length, n])
-    for bar, lst in out.items():               # one note per position (the lowest), no overlaps
-        lst.sort(key=lambda x: (x[0], x[2]["m"]))
+        rest = e16 - p16 - length               # a note held over the bar line: tied into the next bars
+        b16 = (i0 + meter) * 4
+        while rest >= 2 and (b16 // 4) in bar_of_beat:
+            nb, ni0 = bar_of_beat[b16 // 4]
+            ln = min(rest, meter * 4)
+            out.setdefault(nb, []).append([0, ln, {**n, "_tie": True}])
+            rest -= ln
+            b16 = (ni0 + meter) * 4
+    for bar, lst in out.items():               # one note per position (the lowest, a new one before a tie)
+        lst.sort(key=lambda x: (x[0], bool(x[2].get("_tie")), x[2]["m"]))
         kept = []
         for x in lst:
             if kept and kept[-1][0] == x[0]:
                 continue
-            if kept and (kept[-1][0] + kept[-1][1] > x[0] or x[2].get("lg")):
+            if kept and (kept[-1][0] + kept[-1][1] > x[0] or x[2].get("lg")) and not x[2].get("_tie"):
                 kept[-1][1] = x[0] - kept[-1][0]       # a legato note: the one before rings into it
             kept.append(x)
         out[bar] = kept
@@ -133,6 +141,8 @@ def build_song(bars: list[int], grid_notes: dict, tempos: dict, tuning: list[int
         track.measures.append(measure)
         voice = measure.voices[0]
         notes = grid_notes.get(bar, [])
+        if k == 0 or bars[k - 1] != bar - 1:     # the bar before isn't written just before: no tie from it
+            notes = [[a, b, {kk: v for kk, v in n.items() if kk != "_tie"}] for a, b, n in notes]
         tempo = int(tempos.get(bar, last_tempo))
         tempo = max(30, min(300, tempo))
         change = follow_tempo and tempo != last_tempo
@@ -163,9 +173,9 @@ def build_song(bars: list[int], grid_notes: dict, tempos: dict, tuning: list[int
                     if s is None or f is None:
                         s, f = 0, max(0, int(n["m"]) - sorted(tuning)[0])
                     note = gp.Note(beat, value=int(f), string=ns - int(s),
-                                   type=gp.NoteType.normal if j == 0 else gp.NoteType.tie)
+                                   type=gp.NoteType.normal if j == 0 and not n.get("_tie") else gp.NoteType.tie)
                     beat.notes.append(note)
-                    if j == 0:
+                    if j == 0 and not n.get("_tie"):
                         if n.get("tech") == "slap":
                             beat.effect.slapEffect = gp.SlapEffect.slapping
                         elif n.get("tech") == "pop":
@@ -201,8 +211,9 @@ def export(path, payload: dict, beat_map: list[tuple[float, int]], shift: float 
     song = build_song(bars, grid_notes, tempos, tuning, markers, meta, meter,
                       lead=payload.get("arrangement") == "Lead")
     gp.write(song, str(path))
-    placed = sum(len(grid_notes.get(b, [])) for b in bars)
-    return {"bars": len(bars), "notes": placed, "dropped": len(notes) - sum(len(v) for v in grid_notes.values())}
+    placed = sum(1 for b in bars for x in grid_notes.get(b, []) if not x[2].get("_tie"))
+    return {"bars": len(bars), "notes": placed,
+            "dropped": len(notes) - sum(1 for v in grid_notes.values() for x in v if not x[2].get("_tie"))}
 
 
 def part_markers(segs: list[dict], bar_no) -> dict:

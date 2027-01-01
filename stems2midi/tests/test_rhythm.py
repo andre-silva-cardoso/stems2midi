@@ -120,3 +120,18 @@ def test_a_fifth_with_no_root_under_its_chord_goes_to_the_root():
     moved = rh.fifths_to_roots(notes, [(0.0, "G"), (2.0, "Cadd9"), (4.0, "A"), (6.0, "C/G")], 28, 67)
     assert moved == [2.0, 3.0]
     assert [n.pitch for n in notes] == [43, 43, 36, 36, 45, 52, 43]
+
+
+def test_a_note_held_over_the_bar_line_is_tied_into_the_next_bar(tmp_path):
+    import guitarpro as gp
+    import gpexport as ge
+    bm = [(i * 0.5, (i // 4 + 1) if i % 4 == 0 else -1) for i in range(16)]     # 4 bars of 2 s
+    pl = {"notes": [{"t": 0.0, "d": 3.9, "m": 36, "s": 1, "f": 3}], "tuning": {"strings": [28, 33, 38, 43]}}
+    info = ge.export(tmp_path / "x.gp5", pl, bm)
+    s = gp.parse(str(tmp_path / "x.gp5"))
+    kinds = [[n.type for b in m.voices[0].beats for n in b.notes] for m in s.tracks[0].measures[:2]]
+    assert kinds[0] == [gp.NoteType.normal] and kinds[1] and kinds[1][0] == gp.NoteType.tie
+    assert info["notes"] == 1 and info["dropped"] == 0
+    ge.export(tmp_path / "y.gp5", pl, bm, bars=[2])         # bar 2 alone: the note starts there
+    y = gp.parse(str(tmp_path / "y.gp5"))
+    assert [n.type for b in y.tracks[0].measures[0].voices[0].beats for n in b.notes][0] == gp.NoteType.normal
