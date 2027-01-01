@@ -144,3 +144,21 @@ def test_your_markers_in_song_tracks_set_the_parts(tmp_path):
     assert "markers in song_tracks.gp5" in note and "no example for bridge" in note
     t = gp.parse(str(full)).tracks[0]
     assert t.measures[0].voices[0].beats[0].notes[0].value == 9 and t.measures[8].voices[0].beats[0].notes[0].value == 9
+
+
+def test_examples_follow_the_markers_of_your_song_tracks(tmp_path):
+    f = _folder(tmp_path)
+    gt.song_tracks(f, 0.0)
+    s = gp.parse(str(f / gt.TRACKS))
+    for h in s.measureHeaders:
+        h.marker = None
+    for bar, name in ((1, "intro"), (3, "verse"), (9, "chorus"), (13, "verse")):
+        s.measureHeaders[bar - 1].marker = gp.Marker(title=name)
+    gp.write(s, str(f / gt.TRACKS))                            # your markers (the file is now yours)
+    lines = gt.write_all(f, 0.0)
+    ex = f / "song_tracks.examples.gp5"
+    e = gp.parse(str(ex))
+    assert [h.marker.title for h in e.measureHeaders if h.marker] == ["intro", "verse", "chorus"]
+    occ, _ex = gt.parts_in(e)
+    assert [o["name"] for o in occ] == ["intro", "verse", "chorus", "verse"]
+    assert (f / "song_tracks (new).gp5").is_file() and any("kept" in x for x in lines)

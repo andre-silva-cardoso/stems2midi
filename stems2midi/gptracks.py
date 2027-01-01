@@ -88,6 +88,18 @@ def _target(folder: Path, name: str, notes: list[str]) -> Path:
     return p
 
 
+def _edited(folder: Path, name: str) -> bool:
+    """``name`` exists and was changed after this tool wrote it."""
+    p = Path(folder) / name
+    if not p.is_file():
+        return False
+    try:
+        stamps = json.loads((Path(folder) / STAMPS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        stamps = {}
+    return stamps.get(name) != _sha1(p)
+
+
 def _stamp(folder: Path, p: Path) -> None:
     f = folder / STAMPS
     try:
@@ -460,7 +472,11 @@ def examples(folder: str | Path, full: Path | None = None,
     import guitarpro as gp
     folder = Path(folder)
     full = Path(full) if full else folder / TRACKS
-    occ_all, ex = structure(folder)
+    occ_all, ex = [], []
+    if _edited(folder, TRACKS):                  # your song_tracks.gp5: its markers are the song's parts
+        occ_all, ex = parts_from_markers(folder / TRACKS)
+    if not occ_all:
+        occ_all, ex = structure(folder)
     if not full.is_file() or not ex:
         return None, ""
     src = gp.parse(str(full))

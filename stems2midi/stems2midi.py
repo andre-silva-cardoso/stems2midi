@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.1.7"
+__version__ = "2.1.8"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
