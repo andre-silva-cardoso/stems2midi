@@ -63,9 +63,12 @@ def song_key(filename: str, arrangement: str) -> str:
     return f"{base}__{arr}.json"
 
 
-def stem_for(arrangement: str) -> str:
-    """The stems2midi stem behind an arrangement: bass for Bass (and the 5-string Rhythm), guitar for Lead."""
+def stem_for(arrangement: str, folder: str | Path | None = None) -> str:
+    """The stems2midi part behind an arrangement: bass for Bass (and the 5-string Rhythm), guitar for
+    Lead, rhythm for the Rhythm guitar (rhythm_RS2.xml in the result folder)."""
     a = str(arrangement or "").lower()
+    if "rhythm" in a and "bass" not in a and folder is not None and (Path(folder) / "rhythm_RS2.xml").is_file():
+        return "rhythm"
     return "guitar" if ("lead" in a or "guitar" in a) and "bass" not in a else "bass"
 
 
@@ -328,9 +331,11 @@ def to_text(data: dict, shift: float = 0.0, folder: str | Path | None = None) ->
         spec = bar_ranges(bars)
         lines.append(f"Bars: {spec}")
         if folder:
-            stem = stem_for(song.get("arrangement", ""))
+            stem = stem_for(song.get("arrangement", ""), folder)
             opt = "--lead-notes-from" if stem == "guitar" else "--notes-from"
             lines.append("To take just these bars from a Guitar Pro tab:" if stem == "bass" else
+                         "The rhythm's bars to check (fix them in song_tracks.examples.gp5 / the rhythm tab, "
+                         "then --gp-examples / --rhythm-notes-from):" if stem == "rhythm" else
                          "The lead's bars to check (a Guitar Pro tab: --lead-notes-from tab.gp5):")
             if stem == "bass":
                 lines.append(f'  stems2midi "{folder}" {opt} tab.gp5 --use marks')
@@ -340,7 +345,7 @@ def to_text(data: dict, shift: float = 0.0, folder: str | Path | None = None) ->
 def export(data: dict, folder: str | Path, shift: float = 0.0) -> list[str]:
     """Write <stem>.marks.json and <stem>.marks.txt in the result folder."""
     folder = Path(folder)
-    stem = stem_for((data.get("song") or {}).get("arrangement", ""))
+    stem = stem_for((data.get("song") or {}).get("arrangement", ""), folder)
     use = suspects(data.get("marks") or [])
     out = {**data, "shift": shift, "suspects": use,
            "bars": sorted({int(m["bar"]) for m in use if isinstance(m.get("bar"), (int, float)) and m["bar"] > 0})}

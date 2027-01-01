@@ -103,3 +103,22 @@ def test_bass_tab_on_the_songs_bars_comes_back_beat_for_beat(tmp_path):
     got = sorted(n.start for n in notes)
     assert len(got) == len(want)
     assert max(abs(a - b) for a, b in zip(got, want)) < 0.04             # within the 1/16 rounding of bass.gp5
+
+
+def test_examples_keep_their_parts_when_a_later_run_finds_others(tmp_path):
+    f = _folder(tmp_path)
+    gt.song_tracks(f, 0.0)
+    ex, _n = gt.examples(f)
+    occ, exl = gt.parts_in(gp.parse(str(ex)))
+    assert [o["name"] for o in occ] == ["riff", "verse", "riff"] and len(exl) == 2
+    pl = json.loads((f / "bass.notes.json").read_text(encoding="utf-8"))
+    pl["parts_auto"] = [{"letter": "A", "b0": 0, "b1": 16, "bars": 16, "name": "verse", "number": 1}]
+    (f / "bass.notes.json").write_text(json.dumps(pl), encoding="utf-8")       # a re-run found one long verse
+    e = gp.parse(str(ex))
+    e.tracks[0].measures[0].voices[0].beats[0].notes[0].value = 5               # riff fixed
+    gp.write(e, str(ex))
+    full, note = gt.expand(f, ex)
+    s = gp.parse(str(full))
+    assert "as when the examples were made" in note
+    assert s.tracks[0].measures[8].voices[0].beats[0].notes[0].value == 5      # riff 2 still gets the riff
+    assert s.tracks[0].measures[4].voices[0].beats[0].notes[0].value != 5      # the verse is the verse

@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.1.4"
+__version__ = "2.1.5"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -2319,6 +2319,60 @@ def song_audio_for(folder: Path, shift: float = 0.0, source: str | Path | None =
     return "", "no song audio found for the project — set it in DLC Builder (wav/ogg)"
 
 
+RHYTHM_STATE = ".rhythm_source.json"   # the tab the Rhythm arrangement was last taken from
+
+
+def rhythm_step(folder: Path, tab, track, draft: bool, chords: str, strum: str, shift: float, meta: dict,
+                shapes: str) -> tuple[Path | None, list[str], str | None]:
+    """The Rhythm arrangement of a run: from ``tab`` (--rhythm-notes-from / --gp), else from the tab it
+    was taken from before (re-runs on the folder keep your rhythm), else the draft (--rhythm). A draft
+    doesn't replace a rhythm taken from a tab unless --chords or --strum ask for one. Returns
+    (rhythm_RS2.xml or None, log lines, the tab used or None)."""
+    folder = Path(folder)
+    lines: list[str] = []
+    state = folder / RHYTHM_STATE
+    remembered = None
+    try:
+        st = json.loads(state.read_text(encoding="utf-8"))
+        p = Path(st.get("tab") or "")
+        p = p if p.is_absolute() else folder / p
+        if p.is_file():
+            remembered = (p, st.get("track"))
+    except (OSError, ValueError):
+        pass
+    wants_new_draft = draft and (str(chords or "auto").lower() != "auto" or str(strum or "auto").lower() != "auto")
+    src, trk, from_tab = (Path(tab), track, True) if tab else (None, None, False)
+    if src is None and remembered and not wants_new_draft:
+        src, trk, from_tab = remembered[0], remembered[1], True
+        lines.append(f"Rhythm from {src.name} again (the tab it was taken from"
+                     + ("; --rhythm with --chords / --strum makes a new draft" if draft else "") + ").")
+    if src is None and draft:
+        try:
+            rd = _sibling("rhythm").run(folder, chords, strum, shift, together=False)
+            src = Path(rd["file"])
+            lines.append(_sibling("rhythm").summary(rd))
+        except Exception as e:  # noqa: BLE001
+            lines.append(f"Rhythm draft not made: {e}")
+    if src is None:
+        return None, lines, None
+    try:
+        rim = _sibling("rhythmimport")
+        rpath, rrep = rim.write_folder(folder, src, trk, shift, meta, shapes=shapes)
+        lines.append(rim.report_line(rrep))
+    except Exception as e:  # noqa: BLE001 — never fail the job over the extra arrangement
+        lines.append(f"Rhythm XML not written: {e}")
+        return None, lines, None
+    try:
+        if from_tab:
+            rel = src.name if src.parent.resolve() == folder.resolve() else str(src.resolve())
+            state.write_text(json.dumps({"tab": rel, "track": trk}), encoding="utf-8")
+        else:
+            state.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return rpath, lines, (str(src) if from_tab else None)
+
+
 def write_dlc_project(folder: str | Path, charter: str = "", meta: dict | None = None, shift: float = 0.0,
                       mix: np.ndarray | None = None, sr: int = 44100,
                       source: str | Path | None = None, tone: str = "",
@@ -3091,29 +3145,16 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     if weak_hint:                      # no notes to look at: the stem check alone
         _add_hints(res, [weak_hint], out, opts, input_path)
 
-    rhythm_src = opts.rhythm_notes_from
-    if opts.rhythm and not rhythm_src:  # a strummed draft from the guitar stem: chords + strumming
-        report(0.996, "rhythm", "Finding the rhythm guitar's chords and strumming…")
-        try:
-            rd = _sibling("rhythm").run(out, opts.chords, opts.strum, opts.rs_shift, together=False)
-            rhythm_src = rd["file"]
-            res.warnings.append(_sibling("rhythm").summary(rd))
-        except Exception as e:  # noqa: BLE001
-            res.warnings.append(f"Rhythm draft not made: {e}")
-    if rhythm_src:          # the rhythm guitar's chords from a tab, on the guitar stem
-        report(0.997, "rhythm", "Lining up the rhythm guitar's chords…")
-        try:
-            rim = _sibling("rhythmimport")
-            rpath, rrep = rim.write_folder(out, rhythm_src, opts.rhythm_track if opts.rhythm_notes_from else None,
-                                           opts.rs_shift, opts.meta, shapes=opts.rhythm_shapes)
-            res.rsxml["rhythm"] = rpath.name
-            res.warnings.append(rim.report_line(rrep))
-        except Exception as e:  # noqa: BLE001 — never fail the job over the extra arrangement
-            res.warnings.append(f"Rhythm XML not written: {e}")
+    report(0.996, "rhythm", "Rhythm guitar…")
+    rpath, rlines, rtab = rhythm_step(out, opts.rhythm_notes_from, opts.rhythm_track, opts.rhythm, opts.chords,
+                                      opts.strum, opts.rs_shift, opts.meta, opts.rhythm_shapes)
+    res.warnings.extend(rlines)
+    if rpath is not None:
+        res.rsxml["rhythm"] = rpath.name
 
     if opts.gp_export and (out / "bass.gp5").is_file():   # all the parts + the lyrics in one Guitar Pro file
         report(0.9975, "tab", "Guitar Pro with all the parts and the lyrics…")
-        res.warnings.extend(_sibling("gptracks").write_all(out, opts.rs_shift, rhythm_from=opts.rhythm_notes_from))
+        res.warnings.extend(_sibling("gptracks").write_all(out, opts.rs_shift, rhythm_from=rtab))
 
     if opts.dlc_project and (res.rsxml or res.lyrics):
         report(0.998, "project", "Writing the DLC Builder project…")
@@ -3815,25 +3856,14 @@ def main(argv: list[str] | None = None) -> int:
                         print(w)
             except (OSError, ValueError) as e:
                 print(f"warning: Guitar Pro files not written: {e}")
-        rhythm_src = args.rhythm_notes_from
-        if _truthy(args.rhythm) and not rhythm_src:
-            try:
-                rd = _sibling("rhythm").run(folder, args.chords, args.strum, shift or 0.0, together=False)
-                rhythm_src = rd["file"]
-                print(_sibling("rhythm").summary(rd))
-            except Exception as e:  # noqa: BLE001
-                print(f"warning: rhythm draft not made: {e}")
-        if rhythm_src:
-            try:
-                rim = _sibling("rhythmimport")
-                rpath, rrep = rim.write_folder(folder, rhythm_src, args.rhythm_track if args.rhythm_notes_from else None,
-                                               shift or 0.0, meta, shapes=args.rhythm_shapes)
-                print(rim.report_line(rrep))
-                print(f"Rocksmith XML (rhythm): {rpath}")
-            except Exception as e:  # noqa: BLE001
-                print(f"warning: rhythm XML not written: {e}")
+        rpath, rlines, rtab = rhythm_step(folder, args.rhythm_notes_from, args.rhythm_track, _truthy(args.rhythm),
+                                          args.chords, args.strum, shift or 0.0, meta, args.rhythm_shapes)
+        for line in rlines:
+            print(line)
+        if rpath is not None:
+            print(f"Rocksmith XML (rhythm): {rpath}")
         if _truthy(args.gp_export) and (folder / "bass.gp5").is_file():
-            for line in _sibling("gptracks").write_all(folder, shift or 0.0, rhythm_from=args.rhythm_notes_from):
+            for line in _sibling("gptracks").write_all(folder, shift or 0.0, rhythm_from=rtab):
                 print(line)
         project()
         return 0

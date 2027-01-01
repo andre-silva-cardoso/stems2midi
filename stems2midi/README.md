@@ -1105,6 +1105,15 @@ base tone in the DLC Builder project: a tone of DLC Builder's tone collection,
 or one of another project — `--rhythm-tone "…\Bitch.rs2dlc:AC"` (DjPavs'
 acoustic: Acoustic Emulator pedal → TubePre DI → PA600 cab, studio EQ + plate).
 
+**The tab is remembered.** After a Rhythm taken from a tab (`--rhythm-notes-from`,
+`--gp`, `--gp-examples`), later runs on the folder (`--retranscribe`,
+`--recheck`, …) take it from the same tab again (`.rhythm_source.json`); a
+`--rhythm` draft replaces it only when `--chords` or `--strum` ask for one.
+`song_tracks.examples.gp5` carries the song's parts as they were when it was cut
+(in its notes): `--gp-examples` places the examples by them even if a later run
+finds the parts differently, and says which examples it couldn't place.
+Marks made while playing the Rhythm in FeedBack go to `rhythm.marks.txt`.
+
 `--gp`: one tab for everything it has — the bass track (= `--notes-from`), the
 rhythm guitar (named rhythm / acoustic / chords…, else the guitar track whose
 strums are ≥ 30 % chords) and the lead (named lead / solo, else another guitar

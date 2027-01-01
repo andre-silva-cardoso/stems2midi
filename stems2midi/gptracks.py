@@ -397,6 +397,35 @@ def examples_lyrics(song, bars: list[int]):
                      + [gp.LyricLine() for _ in range(gp.Lyrics.maxLineCount - 1)])
 
 
+PARTS_TAG = "stems2midi parts: "
+
+
+def parts_notice(d: dict, width: int = 200) -> list[str]:
+    """``d`` as Guitar Pro notice lines (a line holds 255 bytes at most): "stems2midi parts 1/3: …"."""
+    text = json.dumps(d, separators=(",", ":"))             # ASCII (json escapes the rest)
+    chunks = [text[i:i + width] for i in range(0, len(text), width)] or [""]
+    return [f"{PARTS_TAG.rstrip(': ')} {k + 1}/{len(chunks)}: {c}" for k, c in enumerate(chunks)]
+
+
+def parts_in(song) -> tuple[list[dict], list[dict]]:
+    """The parts stored in an examples file's notes (see :func:`examples`), or ([], [])."""
+    pieces = {}
+    for line in list(getattr(song, "notice", None) or []):
+        m = re.match(r"^stems2midi parts (\d+)/(\d+): (.*)$", str(line or ""), re.S)
+        if m:
+            pieces[int(m.group(1))] = (int(m.group(2)), m.group(3))
+    if not pieces:
+        return [], []
+    n = next(iter(pieces.values()))[0]
+    if sorted(pieces) != list(range(1, n + 1)):
+        return [], []
+    try:
+        d = json.loads("".join(pieces[k][1] for k in range(1, n + 1)))
+    except ValueError:
+        return [], []
+    return list(d.get("occ") or []), list(d.get("ex") or [])
+
+
 def examples(folder: str | Path, full: Path | None = None,
              notes: list[str] | None = None) -> tuple[Path | None, str]:
     """song_tracks.examples.gp5: the bars of one example of each part, from song_tracks.gp5 (or
@@ -404,7 +433,7 @@ def examples(folder: str | Path, full: Path | None = None,
     import guitarpro as gp
     folder = Path(folder)
     full = Path(full) if full else folder / TRACKS
-    _occ, ex = structure(folder)
+    occ_all, ex = structure(folder)
     if not full.is_file() or not ex:
         return None, ""
     src = gp.parse(str(full))
@@ -429,6 +458,9 @@ def examples(folder: str | Path, full: Path | None = None,
             td.measures.append(m)
     _set_tempos(dst, [tempos_src[b - 1] for _n, b in picks])
     dst.lyrics = examples_lyrics(src, [b for _n, b in picks])   # the words sung in these bars
+    # the song's parts as they were when these examples were cut, inside the file (its notes / comments):
+    # --gp-examples places the examples by them, even if a later run finds the parts differently
+    dst.notice = parts_notice({"occ": occ_all, "ex": ex})
     out = _target(folder, EXAMPLES, notes if notes is not None else [])
     gp.write(dst, str(out))
     _stamp(folder, out)
@@ -441,7 +473,11 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
     parts), the vocals / lyrics and each bar's tempo kept from song_tracks.gp5 (or bass.gp5)."""
     import guitarpro as gp
     folder = Path(folder)
-    occ, ex = structure(folder)
+    exs = gp.parse(str(examples_gp))
+    occ, ex = parts_in(exs)
+    kept_parts = bool(occ)
+    if not occ:
+        occ, ex = structure(folder)
     if not occ:
         raise ValueError("no song parts in this folder's transcription (bass.notes.json: parts_auto) — "
                          "run the song again with the review on")
@@ -449,7 +485,6 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
     if not base_path.is_file():
         raise ValueError("no song_tracks.gp5 / bass.gp5 in the folder")
     base = gp.parse(str(base_path))
-    exs = gp.parse(str(examples_gp))
     tempos = _tempo_of_bars(base)
     # the examples file's parts: a marker starts one; its bars run to the next marker
     marks = [(k, (h.marker.title or "").strip()) for k, h in enumerate(exs.measureHeaders) if h.marker]
@@ -458,7 +493,16 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
         end = marks[j + 1][0] if j + 1 < len(marks) else len(exs.measureHeaders)
         parts[re.sub(r"\s+\d+$", "", re.sub(r"\s*\([A-Z]\)$", "", name)).lower()] = list(range(k, end))
     by_letter = {e["letter"]: parts.get(e["name"].lower()) for e in ex}
+    names_by_letter = {}
+    for o in occ:                              # a part renamed in the examples: matched by any of its names
+        names_by_letter.setdefault(o["letter"], set()).add(o["name"].lower())
+    for letter, nms in names_by_letter.items():
+        if not by_letter.get(letter):
+            by_letter[letter] = next((parts[n] for n in nms if n in parts), None)
     missing = sorted({o["name"] for o in occ if not by_letter.get(o["letter"])})
+    used = {n for L, nms in names_by_letter.items() if by_letter.get(L) for n in nms} | \
+        {e["name"].lower() for e in ex if by_letter.get(e["letter"])}
+    unused = sorted(n for n in parts if n not in used)
     names = {t.name: t for t in base.tracks}
     for te in exs.tracks:
         if is_vocal_name(te.name):
@@ -486,9 +530,12 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
     _set_tempos(base, tempos)
     out = folder / FULL
     gp.write(base, str(out))
-    note = f"{len(occ)} part(s) filled from {Path(examples_gp).name}"
+    note = (f"{len(occ)} part(s) filled from {Path(examples_gp).name}"
+            + (" (the parts as when the examples were made)" if kept_parts else " (the parts found in this transcription)"))
     if missing:
         note += "; no example for " + ", ".join(missing) + " (left as they were)"
+    if unused:
+        note += "; examples not in the song's parts: " + ", ".join(unused) + " (not placed)"
     return out, note
 
 

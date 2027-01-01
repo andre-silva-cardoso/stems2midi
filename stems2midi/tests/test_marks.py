@@ -44,6 +44,12 @@ def test_save_load_and_list():
     assert mk.stem_for("Bass") == "bass" and mk.stem_for("Lead") == "guitar" and mk.stem_for("Rhythm") == "bass"
 
 
+def test_rhythm_guitar_marks_go_to_rhythm(tmp_path):
+    (tmp_path / "rhythm_RS2.xml").write_text("<song/>", encoding="utf-8")
+    assert mk.stem_for("Rhythm", tmp_path) == "rhythm" and mk.stem_for("Rhythm 2", tmp_path) == "rhythm"
+    assert mk.stem_for("Bass", tmp_path) == "bass"
+
+
 def test_folder_from_feedpak_or_registry(tmp_path):
     folder = tmp_path / "Klepht_-_Embora_Doa_stems"
     folder.mkdir()
