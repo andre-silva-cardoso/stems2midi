@@ -326,3 +326,16 @@ def test_a_strum_on_another_variant_keeps_its_notes():
     ri.repeat_chords(root)
     has = [bool(c.findall("chordNote")) for c in root.iter("chord")]
     assert has == [True, False, True, False, False]        # the e string changes at 2.0; the up strum is part of G
+
+
+def test_a_bonus_rhythm_goes_in_the_project_as_bonus(tmp_path):
+    import dlcproject as dp
+    import feedpak as fp
+    xml = ('<song><title>S</title><artistName>A</artistName><arrangement>Rhythm</arrangement>'
+           '<tuning string0="0"/></song>')
+    for n in ("bass_RS2.xml", "rhythm_RS2.xml", "rhythm_bonus_RS2.xml"):
+        (tmp_path / n).write_text(xml.replace("Rhythm", "Bass") if n.startswith("bass") else xml, encoding="utf-8")
+    p = dp.build(tmp_path, charter="X", rhythm_tone=dp.builtin_tone("acoustic"))
+    got = {a["Fields"][0]["XML"]: (a["Fields"][0]["Priority"], a["Fields"][0]["BaseTone"]) for a in p["Arrangements"]}
+    assert got["rhythm_bonus_RS2.xml"] == (2, got["rhythm_RS2.xml"][1])
+    assert any(a[0] == "rhythm_bonus_RS2.xml" for a in fp.ARRANGEMENTS)

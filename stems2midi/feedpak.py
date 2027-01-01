@@ -39,7 +39,8 @@ import numpy as np
 FEEDPAK_VERSION = "1.16.0"          # full mixdown kept next to separated stems (§5.3)
 CACHE = ".feedpak_cache"
 ARRANGEMENTS = (("bass_RS2.xml", "bass", "Bass", "bass"), ("lead_RS2.xml", "lead", "Lead", "guitar"),
-                ("rhythm_RS2.xml", "rhythm", "Rhythm", "guitar"), ("rhythm2_RS2.xml", "rhythm2", "Rhythm 2", "guitar"))
+                ("rhythm_RS2.xml", "rhythm", "Rhythm", "guitar"), ("rhythm2_RS2.xml", "rhythm2", "Rhythm 2", "guitar"),
+                ("rhythm_bonus_RS2.xml", "rhythm_bonus", "Rhythm (bonus)", "guitar"))
 FULL_SETS = (("drums", "bass", "other", "vocals", "guitar", "piano"), ("drums", "bass", "other", "vocals"))
 STEM_NAMES = {"bass": "Bass", "drums": "Drums", "other": "Other", "vocals": "Vocals", "guitar": "Guitar",
               "piano": "Piano", "backing": "Backing (no bass)", "full": "Full mix"}

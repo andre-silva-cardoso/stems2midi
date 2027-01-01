@@ -32,6 +32,7 @@ if str(HERE) not in sys.path:
 
 RHYTHM_XML = "rhythm_RS2.xml"
 RHYTHM2_XML = "rhythm2_RS2.xml"      # --rhythm-shapes both: the alternate Rhythm (smaller up strums)
+RHYTHM_BONUS_XML = "rhythm_bonus_RS2.xml"   # a second tab (--gp-examples-bonus): a Bonus Rhythm arrangement
 RHYTHM_WORDS = ("rhythm", "ritmo", "ritmica", "rítmica", "acoustic", "acustic", "acústic", "chord", "acorde",
                 "strum", "base", "violão", "violao", "nylon")
 CHORDY = 0.3            # a guitar track with this share of chords (≥ 3 notes) is a rhythm part
@@ -734,7 +735,7 @@ def same_bars_list(eb, beat_map, meter: int = 4):
 def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=None, shift: float = 0.0,
           meta: dict | None = None, cents: int | None = None, ref_notes=None,
           timeline_from: str | Path | None = None, shapes: str = "up3",
-          beat_map=None, represent: bool = True) -> tuple[str, dict]:
+          beat_map=None, represent: bool = True, bonus: bool = False) -> tuple[str, dict]:
     """(rhythm_RS2.xml text, report) — the tab's rhythm track on the guitar stem ``y``."""
     import rsexport as rx
     import stems2midi as s2m
@@ -783,7 +784,8 @@ def build(gp_path: str | Path, y: np.ndarray, sr: int, track=None, lead_track=No
     if cents:
         _set_text(root, "centOffset", str(int(cents)), "tuning")
     if root.find("arrangementProperties") is None:
-        ap = ET.Element("arrangementProperties", **{**chord_props(root), "represent": "1" if represent else "0"})
+        ap = ET.Element("arrangementProperties", **{**chord_props(root), "represent": "1" if represent else "0",
+                                                     "bonusArr": "1" if bonus else "0"})
         after = root.find("albumYear") if root.find("albumYear") is not None else root.find("albumName")
         root.insert(list(root).index(after) + 1, ap)
     silent = drop_silent(root, y, sr, shift - rx.ADVANCE_S)
@@ -861,9 +863,41 @@ def report_line(r: dict) -> str:
     return s + "."
 
 
+def write_bonus(folder: str | Path, gp_path: str | Path, track=None, shift: float = 0.0,
+                meta: dict | None = None) -> tuple[Path, dict]:
+    """rhythm_bonus_RS2.xml: another tab's rhythm (shapes as tabbed) as a Bonus arrangement."""
+    folder = Path(folder)
+    y, m, cents, ref, bmap = _context(folder, shift, meta)
+    text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
+                      shapes="full", beat_map=bmap, represent=False, bonus=True)
+    out = folder / RHYTHM_BONUS_XML
+    out.write_text(text, encoding="utf-8")
+    return out, rep
+
+
 def write_folder(folder: str | Path, gp_path: str | Path, track=None, shift: float = 0.0,
                  meta: dict | None = None, shapes: str = "both") -> tuple[Path, dict]:
     """rhythm_RS2.xml in a result folder, from its guitar stem."""
+    folder = Path(folder)
+    y, m, cents, ref, bmap = _context(folder, shift, meta)
+    if shapes == "both":    # as Dell does: the main Rhythm as tabbed, an alternate one with smaller up strums
+        text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
+                          shapes="full", beat_map=bmap)
+        alt, rep2 = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
+                          shapes="up3", beat_map=bmap, represent=False)
+        (folder / RHYTHM2_XML).write_text(alt, encoding="utf-8")
+        rep = {**rep, "alternate": RHYTHM2_XML, "smaller": rep2.get("smaller", 0), "shapes_mode": "both"}
+    else:
+        text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
+                          shapes=shapes, beat_map=bmap)
+        (folder / RHYTHM2_XML).unlink(missing_ok=True)
+    out = folder / RHYTHM_XML
+    out.write_text(text, encoding="utf-8")
+    return out, rep
+
+
+def _context(folder: Path, shift: float, meta: dict | None):
+    """(guitar stem at 22050 Hz, meta, cents off A440, reference XML, beat map) of a result folder."""
     import json
     import stems2midi as s2m
     folder = Path(folder)
@@ -899,20 +933,7 @@ def write_folder(folder: str | Path, gp_path: str | Path, track=None, shift: flo
             bmap = rx.beat_map_for(pl, shift=shift)
     except Exception:  # noqa: BLE001
         bmap = None
-    if shapes == "both":    # as Dell does: the main Rhythm as tabbed, an alternate one with smaller up strums
-        text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
-                          shapes="full", beat_map=bmap)
-        alt, rep2 = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
-                          shapes="up3", beat_map=bmap, represent=False)
-        (folder / RHYTHM2_XML).write_text(alt, encoding="utf-8")
-        rep = {**rep, "alternate": RHYTHM2_XML, "smaller": rep2.get("smaller", 0), "shapes_mode": "both"}
-    else:
-        text, rep = build(gp_path, y, 22050, track, shift=shift, meta=m, cents=cents, timeline_from=ref,
-                          shapes=shapes, beat_map=bmap)
-        (folder / RHYTHM2_XML).unlink(missing_ok=True)
-    out = folder / RHYTHM_XML
-    out.write_text(text, encoding="utf-8")
-    return out, rep
+    return y, m, cents, ref, bmap
 
 
 def main(argv=None) -> int:

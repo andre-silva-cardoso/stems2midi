@@ -515,7 +515,7 @@ def examples(folder: str | Path, full: Path | None = None,
     return out, " (" + ", ".join(f"{e['name']} {len(e['bars'])} bars" for e in ex) + ")"
 
 
-def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
+def expand(folder: str | Path, examples_gp: str | Path, out_name: str = FULL) -> tuple[Path, str]:
     """song_tracks.full.gp5: the song from the examples — each part's example bars wherever the part
     is played (repeated to fill a longer occurrence), the rest of the song (lead-in, bars between
     parts), the vocals / lyrics and each bar's tempo kept from song_tracks.gp5 (or bass.gp5)."""
@@ -580,7 +580,7 @@ def expand(folder: str | Path, examples_gp: str | Path) -> tuple[Path, str]:
                     k = src_bars[j % len(src_bars)]
                     _copy_voices(te.measures[k], tb.measures[b - 1], te, tb, exs, base)
     _set_tempos(base, tempos)
-    out = folder / FULL
+    out = folder / out_name
     gp.write(base, str(out))
     note = (f"{len(occ)} part(s) filled from {Path(examples_gp).name}"
             + f" (the song's parts {source})")

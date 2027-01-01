@@ -1139,6 +1139,15 @@ is `… (new 2).gp5`. In the Rhythm, a strum on another variant of the shape
 change. Lyrics: when the MMS aligner puts fewer than 60 % of the syllables
 where the vocals sing, the vocals' attacks are used instead (run on the folder
 with `--lyrics lyrics.txt` to line them up again).
+
+**A Bonus Rhythm.** `--gp-examples-bonus OTHER.examples.gp5` (same parts,
+another way to play them — e.g. with melody notes on the top string) builds
+`song_tracks.full.bonus.gp5` and takes its rhythm guitar as
+`rhythm_bonus_RS2.xml`, a **Bonus** arrangement in the DLC Builder project
+(with the rhythm tone) and in the FeedBack package, while `--gp-examples`
+keeps the main Rhythm. A whole-song tab works too: `--rhythm-bonus-from FILE.gp5
+[--rhythm-bonus-track N]`. Later runs on the folder take it again from the same
+file.
 `song_tracks.examples.gp5` carries the song's parts as they were when it was cut
 (in its notes): `--gp-examples` places the examples by them even if a later run
 finds the parts differently, and says which examples it couldn't place.

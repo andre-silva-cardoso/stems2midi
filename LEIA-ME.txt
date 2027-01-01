@@ -319,6 +319,10 @@ GUITAR PRO COM TODAS AS PARTES E A LETRA (song_tracks.gp5)
     notas, para o Rocksmith mostrar a mudança.
   - Letra: se o alinhador MMS puser menos de 60 % das sílabas onde a voz canta, usa os
     ataques da voz (para alinhar de novo: --lyrics lyrics.txt sobre a pasta).
+  - Rhythm Bonus: --gp-examples-bonus OUTROS.examples.gp5 (as mesmas partes, tocadas de
+    outra forma) → rhythm_bonus_RS2.xml, um arranjo Bonus no projeto do DLC Builder e no
+    pacote do FeedBack; o --gp-examples continua a dar o Rhythm principal. Também de uma
+    tablatura inteira: --rhythm-bonus-from FICHEIRO.gp5 [--rhythm-bonus-track N].
   - baixo e chords.txt: uma nota na quinta do acorde, num acorde em que o baixo nunca toca
     a fundamental, passa para a fundamental (o harmónico ouvido em vez da nota grave);
     --no-chord-roots mantém as notas como ouvidas.

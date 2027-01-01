@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.2.2"
+__version__ = "2.2.3"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -171,6 +171,8 @@ class Options:
     lead_sections_from: str | None = None   # Guitar Pro with one example of each part of the lead guitar
     lead_track: str | None = None           # their track: number (from 1) or name (default: the lead guitar track)
     rhythm_notes_from: str | None = None    # Guitar Pro tab with the rhythm guitar (chords) → rhythm_RS2.xml
+    rhythm_bonus_from: str | None = None    # another tab of the rhythm guitar → rhythm_bonus_RS2.xml (Bonus)
+    rhythm_bonus_track: str | None = None
     chord_roots: bool = True                # bass: a fifth where chords.txt's chord has no root → the root
     rhythm_track: str | None = None         # its track (default: named rhythm / acoustic, or the one with chords)
     rhythm_shapes: str = "both"             # both: as tabbed + an alternate with up3; up3 / top3 / full: one
@@ -2346,6 +2348,38 @@ def song_audio_for(folder: Path, shift: float = 0.0, source: str | Path | None =
 
 
 RHYTHM_STATE = ".rhythm_source.json"   # the tab the Rhythm arrangement was last taken from
+BONUS_STATE = ".rhythm_bonus_source.json"   # … and the Bonus Rhythm's
+
+
+def bonus_step(folder: Path, tab, track, shift: float, meta: dict) -> tuple[Path | None, list[str]]:
+    """The Bonus Rhythm (rhythm_bonus_RS2.xml) from ``tab``, else from the tab it was taken from before."""
+    folder = Path(folder)
+    state = folder / BONUS_STATE
+    src, trk, again = (Path(tab), track, False) if tab else (None, None, False)
+    if src is None:
+        try:
+            st = json.loads(state.read_text(encoding="utf-8"))
+            p = Path(st.get("tab") or "")
+            p = p if p.is_absolute() else folder / p
+            if p.is_file():
+                src, trk, again = p, st.get("track"), True
+        except (OSError, ValueError):
+            pass
+    if src is None:
+        return None, []
+    rim = _sibling("rhythmimport")
+    try:
+        path, rep = rim.write_bonus(folder, src, trk, shift, meta)
+    except Exception as e:  # noqa: BLE001
+        return None, [f"Bonus Rhythm not written: {e}"]
+    try:
+        rel = src.name if src.parent.resolve() == folder.resolve() else str(src.resolve())
+        state.write_text(json.dumps({"tab": rel, "track": trk}), encoding="utf-8")
+    except OSError:
+        pass
+    line = rim.report_line(rep).replace("Rhythm — ", "Bonus Rhythm — ", 1)
+    return path, [("(again from the tab it was taken from) " if again else "") + line
+                  + f" → {path.name} (a Bonus arrangement)"]
 
 
 def rhythm_step(folder: Path, tab, track, draft: bool, chords: str, strum: str, shift: float, meta: dict,
@@ -3204,6 +3238,10 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
     res.warnings.extend(rlines)
     if rpath is not None:
         res.rsxml["rhythm"] = rpath.name
+        bpath, blines = bonus_step(out, opts.rhythm_bonus_from, opts.rhythm_bonus_track, opts.rs_shift, opts.meta)
+        res.warnings.extend(blines)
+        if bpath is not None:
+            res.rsxml["rhythm_bonus"] = bpath.name
 
     if opts.gp_export and (out / "bass.gp5").is_file():   # all the parts + the lyrics in one Guitar Pro file
         report(0.9975, "tab", "Guitar Pro with all the parts and the lyrics…")
@@ -3434,6 +3472,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="base tone of the Rhythm arrangement in the DLC Builder project: acoustic (this tool's "
                         "acoustic-guitar tone), a tone of DLC Builder's tone collection, or one of another "
                         "project, e.g. \"…\\Bitch.rs2dlc:AC\" (ini: rhythm_tone)")
+    p.add_argument("--gp-examples-bonus", metavar="EXAMPLES.gp5",
+                   help="on a result folder: another examples file (same parts) → song_tracks.full.bonus.gp5; its "
+                        "rhythm guitar becomes a Bonus Rhythm arrangement (rhythm_bonus_RS2.xml) — e.g. a harder "
+                        "version while the main Rhythm stays simple")
+    p.add_argument("--rhythm-bonus-from", metavar="FILE.gp5",
+                   help="a Guitar Pro tab of the whole song whose rhythm guitar becomes the Bonus Rhythm")
+    p.add_argument("--rhythm-bonus-track", default=None, help="its track (number or name)")
     p.add_argument("--gp-examples", metavar="EXAMPLES.gp5",
                    help="on a result folder: the whole song from ONE example of each part (song_tracks.examples."
                         "gp5, all tracks, a marker at each part) → song_tracks.full.gp5, then taken in like --gp")
@@ -3591,6 +3636,20 @@ def main(argv: list[str] | None = None) -> int:
             build_parser().error(f"--gp-examples: {e}")
         print(f"{full.name}: {note} — taken in like --gp")
         args.gp = str(full)
+    if args.gp_examples_bonus:         # a second examples file: the Bonus Rhythm
+        if not src.is_dir():
+            build_parser().error("--gp-examples-bonus: run it on the song's result folder (<song>_stems)")
+        if not Path(args.gp_examples_bonus).is_file():
+            build_parser().error(f"--gp-examples-bonus: no file {args.gp_examples_bonus}")
+        try:
+            bfull, note = _sibling("gptracks").expand(src, args.gp_examples_bonus, "song_tracks.full.bonus.gp5")
+            brh, _bld = _sibling("rhythmimport").split_guitars(str(bfull), args.rhythm_bonus_track, None)
+        except ValueError as e:
+            build_parser().error(f"--gp-examples-bonus: {e}")
+        if brh is None:
+            build_parser().error(f"--gp-examples-bonus: no rhythm guitar track in {args.gp_examples_bonus}")
+        print(f"{bfull.name}: {note} — its rhythm guitar (track {brh['index'] + 1}) → Bonus Rhythm")
+        args.rhythm_bonus_from, args.rhythm_bonus_track = str(bfull), str(brh["index"] + 1)
     if args.gp:                        # one tab for bass, lead and rhythm
         if not Path(args.gp).is_file():
             build_parser().error(f"--gp: no file {args.gp}")
@@ -3918,6 +3977,9 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         if rpath is not None:
             print(f"Rocksmith XML (rhythm): {rpath}")
+            bpath, blines = bonus_step(folder, args.rhythm_bonus_from, args.rhythm_bonus_track, shift or 0.0, meta)
+            for line in blines:
+                print(line)
         if _truthy(args.gp_export) and (folder / "bass.gp5").is_file():
             for line in _sibling("gptracks").write_all(folder, shift or 0.0, rhythm_from=rtab):
                 print(line)
@@ -3988,6 +4050,7 @@ def main(argv: list[str] | None = None) -> int:
         lead_notes_from=args.lead_notes_from, lead_sections_from=args.lead_sections_from,
         lead_track=args.lead_track, drums_check=args.drums_check, auto_sustained=args.auto_sustained,
         rhythm_notes_from=args.rhythm_notes_from, rhythm_track=args.rhythm_track,
+        rhythm_bonus_from=args.rhythm_bonus_from, rhythm_bonus_track=args.rhythm_bonus_track,
         chord_roots=args.chord_roots,
         rhythm_shapes=str(args.rhythm_shapes or "both"), rhythm_tone=str(args.rhythm_tone or "").strip(),
         rhythm=_truthy(args.rhythm), chords=str(args.chords or "auto"), strum=str(args.strum or "auto"),
