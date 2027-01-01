@@ -48,7 +48,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
-__version__ = "2.1.9"
+__version__ = "2.2.0"
 
 log = logging.getLogger("feedBack.plugin.stems2midi.core")
 
@@ -2138,11 +2138,31 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
         markers = {}
         if segs and checked:
             markers = {b: t for b, t in ge.part_markers(segs, bar_no).items() if b is not None}
+        mine = None                 # your markers in song_tracks.gp5: the song's parts here too
+        try:
+            gt = _sibling("gptracks")
+            if not lead and gt._edited(folder, gt.TRACKS):
+                occ, ex = gt.parts_from_markers(folder / gt.TRACKS)
+                if occ:
+                    mine = ex
+                    markers = {o["bars"][0]: f"{o['name']} {o['number']}" for o in occ if o["bars"]}
+        except Exception as e:  # noqa: BLE001
+            log.debug("markers of song_tracks.gp5: %s", e)
         dst = target(gp_song)
         info = ge.export(dst, payload, bm, shift=shift - rx.ADVANCE_S, markers=markers, meta=m)
         stamp(dst)
         files["song"] = dst.name
-        if segs and checked:
+        if mine:
+            bars, mk = [], {}
+            for e in mine:
+                mk[e["bars"][0]] = e["name"]
+                bars += e["bars"]
+            if bars:
+                dst = target(gp_examples)
+                ge.export(dst, payload, bm, shift=shift - rx.ADVANCE_S, markers=mk, bars=bars, meta=m)
+                stamp(dst)
+                files["examples"] = dst.name
+        elif segs and checked:
             bars, mk = [], {}
             for e in st.example_bars(segs, checked):
                 nums = [bar_no(i) for i in range(e["b0"], e["b1"]) if bar_no(i) is not None]
@@ -2156,7 +2176,8 @@ def write_gp_files(folder: Path, payload: dict, shift: float = 0.0, meta: dict |
                 files["examples"] = dst.name
         stamp_file.write_text(json.dumps(stamps), encoding="utf-8")
         warns.append(f"Guitar Pro: {files['song']} ({info['bars']} bars as in the XML / EOF"
-                     + (", a marker at each part" if markers else "") + ")"
+                     + ((", a marker at each part of song_tracks.gp5" if mine else ", a marker at each part")
+                        if markers else "") + ")"
                      + (f" and {files['examples']} (one example per part)" if "examples" in files else "")
                      + (" — fix them in Guitar Pro and run on the folder with --lead-notes-from / "
                         "--lead-sections-from." if lead else
@@ -3029,7 +3050,16 @@ def run_pipeline(input_path: str | Path, out_dir: str | Path | None = None,
                     for n in fret.notes
                 ]
                 tab_path = out / f"{stem}.tab.txt"
-                tab_path.write_text(_fretting().to_ascii_tab(fret, bpm=bpm), encoding="utf-8")
+                try:                # the XML's bars (numbered as in EOF / Guitar Pro), on the notes' clock
+                    _rx = _sibling("rsexport")
+                    _bm = [(t - opts.rs_shift + _rx.ADVANCE_S, m) for t, m in _rx.beat_map_for(payload, shift=opts.rs_shift)
+                           if m > 0]
+                    _tab = _fretting().to_ascii_tab(fret, bpm=bpm, bar_starts=[t for t, _m in _bm],
+                                                    first_bar=_bm[0][1]) if len(_bm) > 1 else None
+                except Exception as e:  # noqa: BLE001
+                    log.debug("tab bars: %s", e)
+                    _tab = None
+                tab_path.write_text(_tab or _fretting().to_ascii_tab(fret, bpm=bpm), encoding="utf-8")
                 res.tabs[stem] = tab_path.name
             if opts.review and stem == "bass" and tab_tuning is not None and payload["notes"]:
                 sub(0.99, "review", "Checking the transcription against the stem…")

@@ -1129,7 +1129,10 @@ music): `--gp-examples` then places the examples by them (after the parts
 stored in the examples file itself, before the ones found in the audio). The
 examples are cut by them too: with your markers in song_tracks.gp5, the next
 run on the folder (e.g. `--recheck`) writes the examples of *your* parts
-(`song_tracks.examples (new).gp5` if you changed the old one).
+(`song_tracks.examples (new).gp5` if you changed the old one). `bass.gp5` and `bass.examples.gp5` take
+your markers too, and `bass.tab.txt` is written on the song's bars, each line
+with its bar number (as in EOF / Guitar Pro). A run on a result folder keeps
+the bass notes it has (only `--retranscribe` transcribes the stem again).
 `song_tracks.examples.gp5` carries the song's parts as they were when it was cut
 (in its notes): `--gp-examples` places the examples by them even if a later run
 finds the parts differently, and says which examples it couldn't place.

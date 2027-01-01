@@ -42,6 +42,7 @@ Strings are numbered 0 = lowest (Rocksmith convention).
 from __future__ import annotations
 
 import itertools
+import bisect
 import math
 import re
 from collections import Counter
@@ -654,22 +655,43 @@ OCTAVE_POP_WINDOW_S = 1.0
 # ── output helpers ──────────────────────────────────────────────────────────
 
 def to_ascii_tab(res: FretResult, bpm: float = 120.0, per_beat: int = 4,
-                 beats_per_bar: int = 4, bars_per_line: int = 4, t0: float | None = None) -> str:
+                 beats_per_bar: int = 4, bars_per_line: int = 4, t0: float | None = None,
+                 bar_starts: list | None = None, first_bar: int = 1) -> str:
     """Plain-text tab for eyeballing the result (16th-note grid by default).
     Bars start at ``t0`` — by default the first note, which is usually a
-    downbeat; pass the real first downbeat when it is known."""
+    downbeat; pass the real first downbeat when it is known. With ``bar_starts``
+    (the song's bar lines, same clock as the notes; the first one is bar
+    ``first_bar``) each note goes in its own bar and every line says its bar
+    number, as in the XML / Guitar Pro files."""
     if not res.notes:
         return "(no notes)\n"
-    if t0 is None:
-        t0 = min(n.start for n in res.notes)
-    step = 60.0 / bpm / per_beat
     cols_per_bar = per_beat * beats_per_bar
-    n_cols = int(math.ceil((max(n.end for n in res.notes) - t0) / step)) + 1
+    bs = sorted(float(x) for x in bar_starts or [])
+    label0 = None
+    if len(bs) >= 2:
+        k0 = max(0, bisect.bisect_right(bs, min(n.start for n in res.notes) + 0.05) - 1)
+        label0 = first_bar + k0
+
+        def col_of(t):
+            k = max(0, bisect.bisect_right(bs, t + 0.05) - 1)
+            a = bs[k]
+            b = bs[k + 1] if k + 1 < len(bs) else a + (bs[-1] - bs[-2])
+            c = int(round((t - a) / max(1e-6, b - a) * cols_per_bar))    # == cols_per_bar: the next bar line
+            return (k - k0) * cols_per_bar + max(c, 0)
+        n_cols = max(col_of(n.end) for n in res.notes) + 1
+    else:
+        if t0 is None:
+            t0 = min(n.start for n in res.notes)
+        step = 60.0 / bpm / per_beat
+
+        def col_of(t):
+            return int(round((t - t0) / step))
+        n_cols = int(math.ceil((max(n.end for n in res.notes) - t0) / step)) + 1
     n_cols = int(math.ceil(n_cols / cols_per_bar) * cols_per_bar)
     grid = [[""] * n_cols for _ in res.tuning.strings]
     tech_row = [""] * n_cols
     for n in res.notes:
-        c = max(0, int(round((n.start - t0) / step)))
+        c = max(0, col_of(n.start))
         while c < n_cols and grid[n.string][c]:
             c += 1
         if c < n_cols:
@@ -683,6 +705,8 @@ def to_ascii_tab(res: FretResult, bpm: float = 120.0, per_beat: int = 4,
     lines = []
     bars = n_cols // cols_per_bar
     for b0 in range(0, bars, bars_per_line):
+        if label0 is not None:
+            lines.append(f"bar {label0 + b0}")
         for s in range(len(grid) - 1, -1, -1):  # highest string on top
             row = names[s].ljust(width) + "|"
             for b in range(b0, min(bars, b0 + bars_per_line)):

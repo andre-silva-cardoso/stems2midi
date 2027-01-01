@@ -162,3 +162,23 @@ def test_examples_follow_the_markers_of_your_song_tracks(tmp_path):
     occ, _ex = gt.parts_in(e)
     assert [o["name"] for o in occ] == ["intro", "verse", "chorus", "verse"]
     assert (f / "song_tracks (new).gp5").is_file() and any("kept" in x for x in lines)
+
+
+def test_bass_gp_files_take_your_markers(tmp_path):
+    import json as _j
+    import stems2midi as s2m
+    f = _folder(tmp_path)
+    gt.song_tracks(f, 0.0)
+    s = gp.parse(str(f / gt.TRACKS))
+    for h in s.measureHeaders:
+        h.marker = None
+    for bar, name in ((1, "intro"), (3, "verse"), (9, "chorus"), (13, "verse")):
+        s.measureHeaders[bar - 1].marker = gp.Marker(title=name)
+    gp.write(s, str(f / gt.TRACKS))
+    pl = _j.loads((f / "bass.notes.json").read_text(encoding="utf-8"))
+    files, warns = s2m.write_gp_files(f, pl, 0.0)
+    song = gp.parse(str(f / files["song"]))
+    assert [h.marker.title for h in song.measureHeaders if h.marker] == ["intro 1", "verse 1", "chorus 1", "verse 2"]
+    ex = gp.parse(str(f / files["examples"]))
+    assert [h.marker.title for h in ex.measureHeaders if h.marker] == ["intro", "verse", "chorus"]
+    assert any("song_tracks.gp5" in w for w in warns)

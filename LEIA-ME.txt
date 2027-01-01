@@ -309,6 +309,10 @@ GUITAR PRO COM TODAS AS PARTES E A LETRA (song_tracks.gp5)
   - as partes da música: marcas no song_tracks.gp5 onde começa cada parte (verse, chorus,
     riff, bridge…; o mesmo nome = a mesma música; números no nome são ignorados). A
     execução seguinte na pasta corta os exemplos por elas e o --gp-examples usa-as.
+    O bass.gp5 e o bass.examples.gp5 também as usam. O bass.tab.txt segue os compassos da
+    música, com o número do compasso em cada linha (como no EOF / Guitar Pro).
+    Atenção: correr sobre a pasta mantém as notas do baixo que lá estão; só
+    --retranscribe transcreve o stem de novo.
   - baixo e chords.txt: uma nota na quinta do acorde, num acorde em que o baixo nunca toca
     a fundamental, passa para a fundamental (o harmónico ouvido em vez da nota grave);
     --no-chord-roots mantém as notas como ouvidas.
